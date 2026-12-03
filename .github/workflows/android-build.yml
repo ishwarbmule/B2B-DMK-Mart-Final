@@ -66,8 +66,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create customer-app-latest out/DMK-Mart-customer-app.apk out/DMK-Mart-customer-app.aab \
-            --title "DMK Mart Customer App — latest test build" \
-            --notes "Install the .apk on your phone (allow install from unknown sources). The .aab is for the Play Store later." \
-            --latest --clobber \
-          || gh release upload customer-app-latest out/DMK-Mart-customer-app.apk out/DMK-Mart-customer-app.aab --clobber
+          if gh release view customer-app-latest > /dev/null 2>&1; then
+            gh release upload customer-app-latest out/DMK-Mart-customer-app.apk out/DMK-Mart-customer-app.aab --clobber
+          else
+            gh release create customer-app-latest out/DMK-Mart-customer-app.apk out/DMK-Mart-customer-app.aab \
+              --title "DMK Mart Customer App — latest test build" \
+              --notes "Install the .apk on your phone (allow install from unknown sources). The .aab is for the Play Store later." \
+              --latest
+          fi
