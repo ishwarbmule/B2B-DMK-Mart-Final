@@ -1,8 +1,9 @@
 /**
  * Login-first storefront gate (the owner's rule: this website is ONLY for DMK
- * Mart customers — opening any page without a session lands on /login; right
- * after login every buyer picks their warehouse (Pune / Kolhar) and then sees
- * ONLY that warehouse's products).
+ * Mart customers — NOTHING is visible without a session: the homepage, catalog,
+ * product pages AND every content page (About Us, Contact Us, Terms, Privacy…)
+ * all land on /login; right after login every buyer picks their warehouse
+ * (Pune / Kolhar) and then sees ONLY that warehouse's products).
  *
  * Pages only. Every API keeps its own real auth (node HMAC verify + admin
  * bearer): the middleware cookie check is the UX gate, the APIs are the gate
@@ -19,23 +20,18 @@ export const config = {
 };
 
 /**
- * Public paths — pages that render without a customer session:
+ * Public paths — the ONLY pages that render without a customer session:
  *  /login            the customer sign-in / signup door
  *  /forgot-password  public reset wizard (OTP → new password); without this the
  *                    "Forgot password?" link used to loop into the gated /account
  *  /admin            the super-admin portal (own bearer auth)
  *  /salesteam        salesperson portal (own staff login)
  *  /warehouse        warehouse-manager portal (own staff login)
+ * EVERYTHING else — homepage, catalog, products, brands, account and ALL
+ * content pages (/page/*, About Us / Terms / Privacy…) — requires login.
  * APIs, Next internals and static assets are excluded via the matcher.
  */
 const PUBLIC_PATHS = ["/login", "/forgot-password", "/salesteam", "/warehouse"];
-
-/** Content/legal pages (About Us, Contact Us, Terms, Privacy, policies) render for
- *  everyone — the owner flagged the footer links as broken: with the rows seeded they
- *  must open even when a session cookie has expired, instead of bouncing to /login. */
-function isPublicContent(pathname: string): boolean {
-  return pathname === "/page" || pathname.startsWith("/page/");
-}
 
 function isStaticAsset(pathname: string): boolean {
   return /\.[a-zA-Z0-9]{1,8}$/.test(pathname) && !pathname.endsWith(".php");
@@ -43,7 +39,7 @@ function isStaticAsset(pathname: string): boolean {
 
 export async function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
-  if (PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/admin") || isStaticAsset(pathname) || isPublicContent(pathname)) {
+  if (PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/admin") || isStaticAsset(pathname)) {
     return NextResponse.next();
   }
 
