@@ -134,8 +134,14 @@ export function BarcodeStudio({ token }: { token: string }) {
   const meta = UNIT_META[unit];
   const totalLabels = selCount * labelsPerProduct;
 
-  /** selected price source × multiplier (×2 default) = sellable price on the label */
-  const sourcePrice = (r: Row) => Number((r as unknown as Record<string, number>)[sourceId]) || 0;
+  /** selected price source × multiplier (×2 default) = sellable price on the label.
+   *  Tier columns of 0 fall back to the selling price (dealerPrice) — same rule the
+   *  website's tier engine uses, so the label never prints ₹0 for a priced product. */
+  const sourcePrice = (r: Row) => {
+    const raw = Number((r as unknown as Record<string, number>)[sourceId]) || 0;
+    const isTier = sourceId.startsWith("tier");
+    return isTier && raw <= 0 ? Number(r.dealerPrice) || 0 : raw;
+  };
   const singlePrice = (r: Row) => round2(sourcePrice(r) * multiplier);
   const unitPrice = (r: Row) => round2(singlePrice(r) * meta.pieces(r) * meta.factor);
 
