@@ -20,8 +20,22 @@ import { toast } from "sonner";
 import { api, ModuleHeader } from "./ui-bits";
 import { BarcodeLabel } from "./barcode";
 
-type Row = { id: string; sku: string; name: string; image: string; packQty: number; piecesPerBox: number; dealerPrice: number; mrp: number; brand: { name: string } };
+type Row = { id: string; sku: string; name: string; image: string; packQty: number; piecesPerBox: number; dealerPrice: number; mrp: number; purchaseCost: number; tier1: number; tier2: number; tier3: number; tier4: number; tier5: number; deliveryRate: number; brand: { name: string } };
 type UnitType = "SINGLE" | "PACK" | "BULK";
+
+/** Where the SELLABLE price on the label comes from — owner picks per print run. */
+type PriceSource = "purchaseCost" | "tier1" | "tier2" | "tier3" | "tier4" | "tier5" | "deliveryRate";
+const PRICE_SOURCES: { id: PriceSource; label: string }[] = [
+  { id: "purchaseCost", label: "Cost price" },
+  { id: "tier1", label: "Tier 1 price" },
+  { id: "tier2", label: "Tier 2 price" },
+  { id: "tier3", label: "Tier 3 price" },
+  { id: "tier4", label: "Tier 4 price (selling)" },
+  { id: "tier5", label: "Tier 5 price" },
+  { id: "deliveryRate", label: "Delivery rate" },
+];
+const MULTIFIERS = [1, 2] as const;
+const LS_KEY = "dmk-barcode-label-settings";
 
 type LabelPreset = {
   id: string;
@@ -42,11 +56,13 @@ const LABEL_PRESETS: LabelPreset[] = [
   { id: "a4", label: "A4 sheet (4 × 10)", hint: "office printer — 40 labels per A4 page", mode: "A4", wMm: 48, hMm: 27, cols: 4, barcodeHeight: 20, moduleWidth: 0.9 },
 ];
 
-const UNIT_META: Record<UnitType, { label: string; suffix: string; pieces: (r: Row) => number; price: (r: Row) => number }> = {
-  SINGLE: { label: "Single Piece", suffix: "S", pieces: () => 1, price: (r) => r.dealerPrice },
-  PACK: { label: "Pack", suffix: "P", pieces: (r) => Math.max(1, r.packQty || 1), price: (r) => Math.round(r.dealerPrice * Math.max(1, r.packQty || 1) * 0.94 * 100) / 100 },
-  BULK: { label: "Bulk Case", suffix: "B", pieces: (r) => Math.max(r.piecesPerBox || 0, (r.packQty || 1) * 4, 1), price: (r) => Math.round(r.dealerPrice * Math.max(r.piecesPerBox || 0, (r.packQty || 1) * 4, 1) * 0.88 * 100) / 100 },
+const UNIT_META: Record<UnitType, { label: string; suffix: string; pieces: (r: Row) => number; factor: number }> = {
+  SINGLE: { label: "Single Piece", suffix: "S", pieces: () => 1, factor: 1 },
+  PACK: { label: "Pack", suffix: "P", pieces: (r) => Math.max(1, r.packQty || 1), factor: 0.94 },
+  BULK: { label: "Bulk Case", suffix: "B", pieces: (r) => Math.max(r.piecesPerBox || 0, (r.packQty || 1) * 4, 1), factor: 0.88 },
 };
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 export function BarcodeStudio({ token }: { token: string }) {
   const call = api(token);
@@ -59,16 +75,42 @@ export function BarcodeStudio({ token }: { token: string }) {
   const [firm, setFirm] = useState({ name: "DMK Mart", phone: "" });
   const [presetId, setPresetId] = useState("50x25");
   const [showSetup, setShowSetup] = useState(false);
+  // CUSTOM label identity + price rule (owner types these — saved on this device)
+  const [labelName, setLabelName] = useState("");
+  const [labelPhone, setLabelPhone] = useState("");
+  const [labelSite, setLabelSite] = useState("");
+  const [sourceId, setSourceId] = useState<PriceSource>("purchaseCost");
+  const [multiplier, setMultiplier] = useState<number>(2);
 
   const preset = LABEL_PRESETS.find((p) => p.id === presetId) ?? LABEL_PRESETS[0];
 
   useEffect(() => {
-    // label footer identity — firm name + phone from public site settings
+    // restore the owner's saved label settings first — site settings only fill
+    // gaps, never overwrite what the owner typed
+    let saved: { labelName?: string; labelPhone?: string; labelSite?: string; sourceId?: PriceSource; multiplier?: number } = {};
+    try { saved = JSON.parse(localStorage.getItem(LS_KEY) || "{}"); } catch { /* fresh device */ }
+    if (saved.labelName) setLabelName(saved.labelName);
+    if (saved.labelPhone) setLabelPhone(saved.labelPhone);
+    if (saved.labelSite) setLabelSite(saved.labelSite);
+    if (saved.sourceId && PRICE_SOURCES.some((s) => s.id === saved.sourceId)) setSourceId(saved.sourceId);
+    if (saved.multiplier === 1 || saved.multiplier === 2) setMultiplier(saved.multiplier);
+    if (!saved.labelName) setLabelName("DMK Mart");
+    if (!saved.labelSite && typeof window !== "undefined") setLabelSite(window.location.host);
+    // label footer identity fallback — firm phone from public site settings
     fetch("/api/site-settings", { cache: "no-store" })
       .then((r) => r.json())
-      .then((d) => setFirm({ name: d.firmName || "DMK Mart", phone: d.firmPhone || "" }))
+      .then((d) => {
+        setFirm({ name: d.firmName || "DMK Mart", phone: d.firmPhone || "" });
+        if (!saved.labelPhone && d.firmPhone) setLabelPhone((p) => p || d.firmPhone);
+      })
       .catch(() => {});
   }, []);
+
+  // persist label settings so the owner types them once
+  useEffect(() => {
+    if (!labelName && !labelPhone && !labelSite) return;
+    localStorage.setItem(LS_KEY, JSON.stringify({ labelName, labelPhone, labelSite, sourceId, multiplier }));
+  }, [labelName, labelPhone, labelSite, sourceId, multiplier]);
 
   const search = useCallback(async () => {
     setLoading(true);
@@ -91,6 +133,11 @@ export function BarcodeStudio({ token }: { token: string }) {
   const selCount = Object.keys(selected).length;
   const meta = UNIT_META[unit];
   const totalLabels = selCount * labelsPerProduct;
+
+  /** selected price source × multiplier (×2 default) = sellable price on the label */
+  const sourcePrice = (r: Row) => Number((r as unknown as Record<string, number>)[sourceId]) || 0;
+  const singlePrice = (r: Row) => round2(sourcePrice(r) * multiplier);
+  const unitPrice = (r: Row) => round2(singlePrice(r) * meta.pieces(r) * meta.factor);
 
   /** Print CSS: thermal → one label per page at the roll's exact mm size;
    *  A4 → the grid as-is on plain paper. */
@@ -187,7 +234,7 @@ export function BarcodeStudio({ token }: { token: string }) {
                         <p className="font-semibold">{r.name}</p>
                         <p className="text-[10px] text-gray-400">{r.sku} · {r.brand?.name} · pack {r.packQty}{r.piecesPerBox ? ` · box ${r.piecesPerBox}` : ""}</p>
                       </td>
-                      <td className="px-2 py-2 text-right text-[11px] text-gray-500">{UNIT_META[unit].label}: {formatINRmeta(meta.price(r))} / {meta.pieces(r)} pcs</td>
+                      <td className="px-2 py-2 text-right text-[11px] text-gray-500">{UNIT_META[unit].label}: {formatINRmeta(unitPrice(r))} / {meta.pieces(r)} pcs</td>
                       <td className="w-24 px-3 py-2 text-right">
                         <button
                           onClick={() => setSelected((s) => { const n = { ...s }; if (n[r.id]) delete n[r.id]; else n[r.id] = r; return n; })}
@@ -226,10 +273,47 @@ export function BarcodeStudio({ token }: { token: string }) {
             <p className="mt-2 text-[10px] text-gray-500">{preset.hint}</p>
           </div>
 
+          {/* label content — custom company name, contact, website + price rule */}
+          <div className="mb-3 rounded-xl border bg-white p-4">
+            <p className="text-xs font-bold text-gray-700">Label content (custom)</p>
+            <p className="mb-2 text-[11px] text-gray-400">Type anything — the name, number and website print exactly as written. Saved on this device.</p>
+            <div className="space-y-2">
+              <label className="block">
+                <span className="text-[10px] font-bold uppercase tracking-wide text-gray-500">Company name (top of label)</span>
+                <input value={labelName} onChange={(e) => setLabelName(e.target.value)} placeholder="DMK Mart" className="mt-0.5 h-8 w-full rounded-lg border px-2 text-xs outline-none focus:border-yellow-400" />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-gray-500">Contact number (bottom)</span>
+                  <input value={labelPhone} onChange={(e) => setLabelPhone(e.target.value)} placeholder="+91 93095 75173" className="mt-0.5 h-8 w-full rounded-lg border px-2 text-xs outline-none focus:border-yellow-400" />
+                </label>
+                <label className="block">
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-gray-500">Website (beside number)</span>
+                  <input value={labelSite} onChange={(e) => setLabelSite(e.target.value)} placeholder="www.dmkmart.in" className="mt-0.5 h-8 w-full rounded-lg border px-2 text-xs outline-none focus:border-yellow-400" />
+                </label>
+              </div>
+              <label className="block">
+                <span className="text-[10px] font-bold uppercase tracking-wide text-gray-500">Sellable price source</span>
+                <select value={sourceId} onChange={(e) => setSourceId(e.target.value as PriceSource)} className="mt-0.5 h-8 w-full rounded-lg border bg-white px-2 text-xs outline-none focus:border-yellow-400">
+                  {PRICE_SOURCES.map((s) => (<option key={s.id} value={s.id}>{s.label}</option>))}
+                </select>
+              </label>
+              <div className="flex items-center gap-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wide text-gray-500">Multiply ×</span>
+                {MULTIFIERS.map((m) => (
+                  <button key={m} onClick={() => setMultiplier(m)} className={`rounded-full px-3 py-1 text-[11px] font-bold ${multiplier === m ? "bg-black text-yellow-400" : "border text-gray-600 hover:border-yellow-400"}`}>
+                    {m}
+                  </button>
+                ))}
+                <span className="ml-auto text-[10px] text-gray-500">selected price × {multiplier} = sellable price</span>
+              </div>
+            </div>
+          </div>
+
           <div className="rounded-xl border bg-white p-4">
             <p className="text-xs font-bold text-gray-700">Label Sheet Preview</p>
             <p className="mb-3 text-[11px] text-gray-400">
-              {totalLabels} labels · {preset.label} · Code39 · barcode top · name · MRP &amp; sale price · DMK Mart footer
+              {totalLabels} labels · {preset.label} · custom name → barcode → price ({PRICE_SOURCES.find((s) => s.id === sourceId)?.label} × {multiplier}) + MRP · contact + website · SKU sideways
             </p>
             {selCount === 0 ? (
               <div className="rounded-lg border border-dashed p-8 text-center text-xs text-gray-400">Select products from the list to build the label sheet.</div>
@@ -247,9 +331,10 @@ export function BarcodeStudio({ token }: { token: string }) {
                         name={r.name}
                         sku={r.sku}
                         mrp={r.mrp}
-                        price={meta.price(r)}
-                        firmName={firm.name}
-                        firmPhone={firm.phone}
+                        price={unitPrice(r)}
+                        firmName={labelName || firm.name}
+                        firmPhone={labelPhone}
+                        website={labelSite}
                         height={preset.barcodeHeight}
                         moduleWidth={preset.moduleWidth}
                       />
