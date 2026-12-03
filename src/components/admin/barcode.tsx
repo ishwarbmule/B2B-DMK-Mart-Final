@@ -46,12 +46,13 @@ const inr = (n: number) =>
 
 /**
  * The DMK Mart product label — OWNER SPEC, identical layout on every printer size,
- * everything centered:
+ * everything centered. All identity lines are CUSTOM (typed by the owner in the
+ * Barcode Studio — company name, contact number, website):
  *   ┌───────────────────────┬───┐
- *   │       DMK Mart        │ S │
- *   │     [ BARCODE ]       │ R │  ← SR + SKU printed SIDEWAYS in the right strip
- *   │  ₹499   ₹599 (strike) │ · │  ← selling price BIG · MRP smaller, struck
- *   │  DMK Mart · +91 93…   │ 1 │  ← brand + phone at the bottom
+ *   │   <company name>      │ S │   ← custom top text (any name the owner wants)
+ *   │     [ BARCODE ]       │ R │
+ *   │  ₹998   ₹599 (strike) │ K │  ← sellable price BIG (chosen source × multiplier)
+ *   │  +91 93… · dmkmart.in │ · │  ← custom contact + website beside it · SKU strip
  *   └───────────────────────┴───┘
  * Used by the Barcode Studio preview AND the order barcode print sheet.
  */
@@ -64,6 +65,7 @@ export function BarcodeLabel({
   price,
   firmName = "DMK Mart",
   firmPhone = "",
+  website = "",
   qtyLabel = "",
   height = 34,
   moduleWidth = 1,
@@ -74,18 +76,19 @@ export function BarcodeLabel({
   serialNo?: number; // per-order SR — printed sideways
   mrp: number;
   price: number;
-  firmName?: string;
-  firmPhone?: string;
+  firmName?: string; // CUSTOM company name printed at the top of the label
+  firmPhone?: string; // CUSTOM contact number printed at the bottom
+  website?: string; // CUSTOM website link printed beside the contact number
   qtyLabel?: string; // e.g. "×2 pcs" on order sheets
   height?: number;
   moduleWidth?: number;
 }) {
-  const firm = "DMK Mart"; // owner rule: labels always carry the DMK Mart brand
   const strip = [serialNo ? `SR ${String(serialNo).padStart(3, "0")}` : "", sku || ""].filter(Boolean).join(" · ");
+  const footer = [firmPhone, website].filter(Boolean).join(" · ");
   return (
     <div className="flex overflow-hidden rounded-md border border-gray-300 bg-white leading-tight">
       <div className="flex min-w-0 flex-1 flex-col items-center justify-between gap-0.5 px-1.5 py-1.5 text-center">
-        <p className="text-[12px] font-black uppercase tracking-wide">{firm}</p>
+        <p className="w-full truncate text-[12px] font-black uppercase tracking-wide">{firmName}</p>
         <div className="flex w-full justify-center overflow-hidden">
           <Code39Svg value={value} height={height} moduleWidth={moduleWidth} showText />
         </div>
@@ -95,7 +98,7 @@ export function BarcodeLabel({
           {qtyLabel ? <span className="text-[9px] font-bold text-yellow-700">{qtyLabel}</span> : null}
         </p>
         <p className="w-full border-t border-dashed border-gray-300 pt-0.5 text-[8px] font-semibold uppercase tracking-wide text-gray-600">
-          {firm}{firmPhone ? ` · ${firmPhone}` : ""}
+          {footer || firmName}
         </p>
       </div>
       {strip && (
