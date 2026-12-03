@@ -8,6 +8,9 @@ on:
       - "mobile/**"
       - ".github/workflows/android-build.yml"
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -39,21 +42,32 @@ jobs:
         working-directory: mobile
         run: npm ci --no-audit --no-fund
 
-      - name: Build release APK
+      - name: Build release APK + AAB
         working-directory: mobile/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease bundleRelease --no-daemon
 
-      - name: Rename APK
+      - name: Collect outputs
         run: |
           mkdir -p out
           cp mobile/android/app/build/outputs/apk/release/app-release.apk out/DMK-Mart-customer-app.apk
+          cp mobile/android/app/build/outputs/bundle/release/app-release.aab out/DMK-Mart-customer-app.aab
 
-      - name: Upload APK artifact
+      - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: DMK-Mart-customer-app-apk
-          path: out/DMK-Mart-customer-app.apk
+          name: DMK-Mart-customer-app-builds
+          path: out/
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish to GitHub Release (direct download links)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create customer-app-latest out/DMK-Mart-customer-app.apk out/DMK-Mart-customer-app.aab \
+            --title "DMK Mart Customer App — latest test build" \
+            --notes "Install the .apk on your phone (allow install from unknown sources). The .aab is for the Play Store later." \
+            --latest --clobber \
+          || gh release upload customer-app-latest out/DMK-Mart-customer-app.apk out/DMK-Mart-customer-app.aab --clobber
