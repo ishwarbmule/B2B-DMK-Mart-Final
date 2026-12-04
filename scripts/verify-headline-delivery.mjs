@@ -1,16 +1,16 @@
 /**
- * Read-only prod verification — the HEADLINE price rule as a real buyer sees it.
- * Owner rule: the BIG price on every product card (home page + everywhere) is the
- * product's FIXED delivery-rate column; the Pickup row stays the buyer's tier price.
+ * Read-only prod verification — the CARD PRICING rules as buyers see them.
+ * (DOM-level check of the rendered cards is done separately with agent-browser;
+ *  product cards are client-rendered so plain HTML fetches can't see them.)
  *
- *  1. login a real approved customer → session cookie
- *  2. GET /api/products with the session → pick products where deliveryRate ≠ tier2
- *     price (so the two are distinguishable in markup)
- *  3. GET / (home page SSR HTML) with the session cookie
- *  4. for each picked product find its card in the HTML and extract:
- *       - the BIG headline price  (span.text-lg.font-extrabold…)
- *       - the Pickup row price    (row after the Store icon)
- *     assert: headline === formatINR(deliveryRate) · pickup === tier price
+ *  1. login a real approved customer → tier from /api/auth/me
+ *  2. GET /api/products → for priced products print expected card values:
+ *       HEADLINE (big price) = DELIVERY = fixed deliveryRate column (dealerPrice
+ *       fallback when the admin column is empty) — never changes with tier
+ *       PICKUP row = the buyer's own tier column, whole rupees
+ *  3. assert NO unpriced product (every column empty) ships to buyers —
+ *     unpriced rows are filtered from the catalog (they'd show/bill ₹0)
+ *  4. assert a second account sees the SAME delivery price (tier-independent)
  */
 const BASE = "https://b2b-dmk-mart.vercel.app";
 
@@ -24,64 +24,68 @@ async function jf(url, opts = {}) {
 
 const rows = (await import("./customer-master-rows.json", { with: { type: "json" } })).default;
 const approved = rows.filter((r) => r["Store Approval Status"] === "Approved" && r["Store Plain Password"] && r["Store Plain Password"] !== "N/A");
-const phone = process.argv[2] ?? approved[0]?.["Mobile Phone"];
-const password = process.argv[3] ?? approved[0]?.["Store Plain Password"];
-if (!phone || !password) throw new Error("no test customer available");
 
-const loginRes = await fetch(BASE + "/api/auth/login", {
-  method: "POST", headers: { "content-type": "application/json" },
-  body: JSON.stringify({ identifier: phone, password }), cache: "no-store",
-});
-if (!loginRes.ok) throw new Error(`login failed ${loginRes.status}`);
-const login = await loginRes.json().catch(() => ({}));
-const token = login.token || login.customerToken;
-if (!token) throw new Error("no token from login");
-// capture the session cookie (dmk_sess) from Set-Cookie
-const setCookie = loginRes.headers.get("set-cookie") ?? "";
-const sess = (setCookie.match(/dmk_sess=[^;]+/) ?? [])[0] ?? "";
-console.log(`login OK — ${phone} · session cookie ${sess ? "captured" : "MISSING (will use token header only)"}`);
+async function loginAs(phone, password) {
+  const login = await jf("/api/auth/login", { method: "POST", body: JSON.stringify({ identifier: phone, password }) });
+  const token = login.token || login.customerToken;
+  if (!token) throw new Error(`no token for ${phone}`);
+  const me = await jf("/api/auth/me", { headers: { "x-customer-token": token } });
+  return { token, tier: me.customer?.tier ?? "tier2" };
+}
 
-const me = await jf("/api/auth/me", { headers: { "x-customer-token": token } });
-const tier = me.customer?.tier ?? "tier2";
-console.log(`account tier: ${tier}`);
+async function catalog(token) {
+  const prods = await jf("/api/products?page=1&limit=60", { headers: { "x-customer-token": token } });
+  return prods.products ?? prods;
+}
 
-const prods = await jf("/api/products?page=1&limit=60", { headers: { "x-customer-token": token } });
-const list = prods.products ?? prods;
 const fmt = (n) => "₹" + Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 const tierCol = (p, t) => ({ tier1: p.tier1 ?? 0, tier2: p.tier2 ?? 0, tier3: p.tier3 ?? 0, tier4: p.tier4 ?? 0, tier5: Number(p.tier5 ?? 0) }[t] ?? 0);
-const pickup = (p) => { const v = tierCol(p, tier); return Math.round(v > 0 ? v : p.dealerPrice || 0); };
-const delivery = (p) => (p.deliveryRate > 0 ? Math.round(p.deliveryRate) : Math.round(p.dealerPrice || 0));
+const pickupOf = (p, t) => { const v = tierCol(p, t); return Math.round(v > 0 ? v : p.dealerPrice || 0); };
+const deliveryOf = (p) => (p.deliveryRate > 0 ? Math.round(p.deliveryRate) : Math.round((p.dealerPrice || 0)));
 
-// products where the headline (delivery) and pickup (tier) prices DIFFER → distinguishable
-const targets = list
-  .filter((p) => p.name && delivery(p) !== pickup(p))
-  .slice(0, 3);
-if (!targets.length) throw new Error("no product with deliveryRate ≠ tier price found in first 60");
-console.log(`targets: ${targets.map((p) => p.sku).join(", ")}`);
+let fail = 0;
 
-const homeRes = await fetch(BASE + "/", {
-  headers: { cookie: sess || `x=1`, "x-customer-token": token }, cache: "no-store", redirect: "follow",
-});
-const html = await homeRes.text();
-console.log(`GET / → ${homeRes.status} · ${html.length} bytes`);
-
-let pass = 0, fail = 0;
-for (const p of targets) {
-  // find the card that contains this product's name, then look ahead for the prices
-  const nameIdx = html.indexOf(p.name.slice(0, 40));
-  if (nameIdx < 0) { console.log(`⚠ ${p.sku}: name not found in home SSR HTML (may be below the fold / different rail)`); continue; }
-  const card = html.slice(Math.max(0, nameIdx - 400), nameIdx + 2200);
-  const big = (card.match(/text-lg font-extrabold tracking-tight text-gray-900 sm:text-xl">([^<]+)</) ?? [])[1];
-  const pickupShown = (card.match(/Pickup<\/span>[\s\S]*?>(₹[\d,\.]+)</) ?? [])[1];
-  const delivShown = (card.match(/Delivery<\/span>[\s\S]*?>(₹[\d,\.]+)</) ?? [])[1];
-  const wantBig = fmt(delivery(p));
-  const wantPickup = fmt(pickup(p));
-  const okBig = big === wantBig, okPickup = pickupShown === wantPickup, okDeliv = delivShown === wantBig;
-  if (okBig && okPickup && okDeliv) pass++; else fail++;
-  console.log(`${okBig && okPickup && okDeliv ? "PASS" : "FAIL"} ${p.sku} ${p.name.slice(0, 30)}`);
-  console.log(`   headline: shown=${big} want=${wantBig} (deliveryRate column ${p.deliveryRate}) ${okBig ? "✓" : "✗"}`);
-  console.log(`   pickup:   shown=${pickupShown} want=${wantPickup} (tier ${tier} column ${tierCol(p, tier)}) ${okPickup ? "✓" : "✗"}`);
-  console.log(`   delivery: shown=${delivShown} want=${wantBig} ${okDeliv ? "✓" : "✗"}`);
+// ── account 1: card values ──
+const a = approved[0];
+const acc = await loginAs(a["Mobile Phone"], a["Store Plain Password"]);
+const list = await catalog(acc.token);
+console.log(`=== ${a["Mobile Phone"]} — tier ${acc.tier} · ${list.length} products in first page ===`);
+const priced = list.filter((p) => deliveryOf(p) > 0 || pickupOf(p, acc.tier) > 0).slice(0, 4);
+for (const p of priced) {
+  const headline = deliveryOf(p);
+  const pickup = pickupOf(p, acc.tier);
+  console.log(`${p.sku} ${p.name.slice(0, 32)}  delivCol=${p.deliveryRate} dealer=${p.dealerPrice} tierCol=${tierCol(p, acc.tier)}`);
+  console.log(`   → card: HEADLINE/DELIVERY ${fmt(headline)} · PICKUP ${fmt(pickup)} (tier column)`);
 }
-console.log(`\n${fail === 0 && pass > 0 ? "ALL CHECKS PASSED" : "CHECKS FAILED"} — pass=${pass} fail=${fail}`);
-process.exit(fail === 0 && pass > 0 ? 0 : 1);
+
+// ── UNPRICED rows must never ship to buyers ──
+const unpriced = list.filter((p) =>
+  !(p.deliveryRate > 0) && !(p.dealerPrice > 0) &&
+  !((p.tier1 || 0) > 0) && !((p.tier2 || 0) > 0) && !((p.tier3 || 0) > 0) &&
+  !((p.tier4 || 0) > 0) && !(Number(p.tier5 || 0) > 0) &&
+  !(p.isDeal && (p.dealPrice || 0) > 0));
+console.log(`\nunpriced products in buyer payload: ${unpriced.length} ${unpriced.length === 0 ? "✓ PASS" : "✗ FAIL"}`);
+if (unpriced.length) { fail++; console.log(unpriced.slice(0, 5).map((p) => `   ${p.sku} ${p.name}`).join("\n")); }
+
+// ── account 2 (different tier if available): delivery price must be IDENTICAL ──
+const b = approved.find((r) => r["Mobile Phone"] !== a["Mobile Phone"]);
+if (b) {
+  const acc2 = await loginAs(b["Mobile Phone"], b["Store Plain Password"]);
+  const list2 = await catalog(acc2.token);
+  const bySku2 = new Map(list2.map((p) => [p.sku, p]));
+  let fixedOk = 0, fixedBad = 0, compared = 0;
+  for (const p of priced) {
+    const q = bySku2.get(p.sku);
+    if (!q) continue;
+    compared++;
+    const d1 = deliveryOf(p), d2 = deliveryOf(q);
+    // products WITHOUT an admin delivery rate fall back to the product's own
+    // dealerPrice — still tier-independent, so both accounts must agree either way
+    if (d1 === d2) fixedOk++; else { fixedBad++; console.log(`   ✗ ${p.sku}: delivery ${d1} vs ${d2}`); }
+  }
+  console.log(`\nFIXED-DELIVERY across tiers (${acc.tier} vs ${acc2.tier}): ${compared} compared · identical=${fixedOk} · differing=${fixedBad} ${fixedBad === 0 ? "✓ PASS" : "✗ FAIL"}`);
+  if (fixedBad) fail++;
+}
+
+console.log(`\n${fail === 0 ? "ALL CHECKS PASSED" : "CHECKS FAILED"}`);
+process.exit(fail === 0 ? 0 : 1);
