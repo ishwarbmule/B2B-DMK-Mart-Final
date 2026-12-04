@@ -4,6 +4,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { makeCustomerToken, makeCustomerResetToken, normalizeIdentifier, isHttpsReq } from "@/lib/customer-auth";
+import { autoWarehouseCookie } from "@/lib/warehouse-auto";
 
 export const dynamic = "force-dynamic";
 
@@ -61,5 +62,8 @@ export async function POST(req: NextRequest) {
     httpOnly: true, sameSite: "lax", secure: isHttpsReq(req),
     path: "/", maxAge: 60 * 60 * 24 * 30,
   });
+  // AUTO-DEFAULT WAREHOUSE — same rule as password login (admin-configured
+  // nearby cities decide the buyer's home godown at sign-in itself).
+  await autoWarehouseCookie(res, req, customer.city, req.cookies.get("dmk_wh")?.value);
   return res;
 }

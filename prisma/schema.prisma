@@ -39,14 +39,14 @@ model Brand {
 // ───────────────────────── CATEGORIES (3-level) ─────────────────────────
 
 model TopCategory {
-  id       String        @id @default(cuid())
-  name     String        @unique
-  emoji    String        @default("🧺")
-  image    String        @default("")
-  color    String        @default("#facc15")
-  sortOrder Int          @default(0)
-  mids     MidCategory[]
-  products Product[]
+  id        String        @id @default(cuid())
+  name      String        @unique
+  emoji     String        @default("🧺")
+  image     String        @default("")
+  color     String        @default("#facc15")
+  sortOrder Int           @default(0)
+  mids      MidCategory[]
+  products  Product[]
 }
 
 model MidCategory {
@@ -73,85 +73,85 @@ model EndCategory {
 // ───────────────────────── PRODUCTS ─────────────────────────
 
 model Product {
-  id                String      @id @default(cuid())
-  sku               String      @unique // canonical SKU (ERP SKU for synced items)
-  erpId             String      @default("") // ERP MySQL row id
-  slug              String      @unique
-  name              String
+  id      String      @id @default(cuid())
+  sku     String      @unique // canonical SKU (ERP SKU for synced items)
+  erpId   String      @default("") // ERP MySQL row id
+  slug    String      @unique
+  name    String
   // Company is THE inventory grouping (Excel "Company" column) — brands were removed
   // from the inventory. brandId stays only as an optional legacy link for old
   // storefront brand pages; new/imported/synced products have no brand at all.
-  company           String      @default("") @db.VarChar(191)
-  brandId           String?
-  brand             Brand?      @relation(fields: [brandId], references: [id])
-  topId             String
-  top               TopCategory @relation(fields: [topId], references: [id])
-  midId             String
-  mid               MidCategory @relation(fields: [midId], references: [id])
-  endId             String
-  end               EndCategory @relation(fields: [endId], references: [id])
+  company String      @default("") @db.VarChar(191)
+  brandId String?
+  brand   Brand?      @relation(fields: [brandId], references: [id])
+  topId   String
+  top     TopCategory @relation(fields: [topId], references: [id])
+  midId   String
+  mid     MidCategory @relation(fields: [midId], references: [id])
+  endId   String
+  end     EndCategory @relation(fields: [endId], references: [id])
 
   // units
-  unit              String      @default("Pcs")
-  packQty           Int         @default(1) // pieces per pack
-  piecesPerBox      Int         @default(0) // pieces per bulk box
+  unit         String @default("Pcs")
+  packQty      Int    @default(1) // pieces per pack
+  piecesPerBox Int    @default(0) // pieces per bulk box
 
   // pricing (purchaseCost NEVER leaves admin panel)
-  purchaseCost      Float       @default(0)
-  dealerPrice       Float // selling price shown (tier4 default)
-  basePrice         Float       @default(0)
-  mrp               Float
-  tier1             Float       @default(0)
-  tier2             Float       @default(0)
-  tier3             Float       @default(0)
-  tier4             Float       @default(0)
-  tier5             Float       @default(0)
-  deliveryRate      Float       @default(0) // Excel "Delivery Rate" column
-  packPrice         Float       @default(0) // pickup pack rate (storefront pricing, not part of the inventory sheet)
-  dealPrice         Float       @default(0) // hot deal / deal-of-day price
+  purchaseCost Float @default(0)
+  dealerPrice  Float // selling price shown (tier4 default)
+  basePrice    Float @default(0)
+  mrp          Float
+  tier1        Float @default(0)
+  tier2        Float @default(0)
+  tier3        Float @default(0)
+  tier4        Float @default(0)
+  tier5        Float @default(0)
+  deliveryRate Float @default(0) // Excel "Delivery Rate" column
+  packPrice    Float @default(0) // pickup pack rate (storefront pricing, not part of the inventory sheet)
+  dealPrice    Float @default(0) // hot deal / deal-of-day price
 
   // stock
-  stock             Float       @default(0)
-  damagedStock      Float       @default(0)
-  reservedQty       Float       @default(0)
-  lowStockThreshold Int         @default(10)
+  stock             Float @default(0)
+  damagedStock      Float @default(0)
+  reservedQty       Float @default(0)
+  lowStockThreshold Int   @default(10)
 
   // compliance / logistics
-  barcode           String      @default("")
-  hsn               String      @default("")
-  gst               Float       @default(18)
-  weightGrams       Float       @default(0)
+  barcode     String @default("")
+  hsn         String @default("")
+  gst         Float  @default(18)
+  weightGrams Float  @default(0)
 
   // media + content
-  image             String      @default("")
-  gallery           String      @default("[]") @db.Text // JSON array of Cloudinary URLs — TEXT, URLs overflow VARCHAR(191)
-  description       String      @default("") @db.Text
+  image       String @default("")
+  gallery     String @default("[]") @db.Text // JSON array of Cloudinary URLs — TEXT, URLs overflow VARCHAR(191)
+  description String @default("") @db.Text
 
   // location-wise pricing (city/town → override) — JSON {"City": {"d": dealerPrice, "m": mrp}}; admin-only bulk tool writes it
-  locationPrices  String      @default("{}") @db.Text
+  locationPrices String @default("{}") @db.Text
 
   // SEO
-  seoTitle          String      @default("")
-  seoDesc           String      @default("") @db.Text
-  keywords          String      @default("") @db.Text
+  seoTitle String @default("")
+  seoDesc  String @default("") @db.Text
+  keywords String @default("") @db.Text
 
   // merchandising
-  rating            Float       @default(4.5)
-  reviewCount       Int         @default(0)
-  isHot             Boolean     @default(false)
-  isTop             Boolean     @default(false)
-  isFeatured        Boolean     @default(false)
-  isDeal            Boolean     @default(false)
+  rating      Float   @default(4.5)
+  reviewCount Int     @default(0)
+  isHot       Boolean @default(false)
+  isTop       Boolean @default(false)
+  isFeatured  Boolean @default(false)
+  isDeal      Boolean @default(false)
 
-  active            Boolean     @default(true)
-  activeSource      String      @default("ERP") // ERP = pull controls it | ADMIN = admin manually set it (pull never overrides)
-  syncSource        String      @default("LOCAL") // ERP | LOCAL | LEGACY
-  lastSyncedAt      DateTime?
-  createdAt         DateTime    @default(now())
-  updatedAt         DateTime    @updatedAt
+  active       Boolean   @default(true)
+  activeSource String    @default("ERP") // ERP = pull controls it | ADMIN = admin manually set it (pull never overrides)
+  syncSource   String    @default("LOCAL") // ERP | LOCAL | LEGACY
+  lastSyncedAt DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
-  orderItems        OrderItem[]
-  warehouseStocks   WarehouseStock[]
+  orderItems      OrderItem[]
+  warehouseStocks WarehouseStock[]
 
   @@index([name])
   @@index([company])
@@ -164,151 +164,159 @@ model Product {
 // ───────────────────────── CUSTOMERS (B2B: retailers, wholesalers, distributors) ─────────────────────────
 
 model Customer {
-  id           String   @id @default(cuid())
-  name         String
-  shopName     String   @default("")
-  phone        String   @unique
-  email        String   @default("")
-  password     String   @default("")
-  mustChangePassword Boolean @default(false) // true = force the set-new-password popup on next login (migrated accounts)
-  gstin        String   @default("")
-  address      String   @default("") @db.Text
-  city         String   @default("")
-  pincode      String   @default("")
-  customerType String   @default("RETAILER") // RETAILER | WHOLESALE | SEMI_WHOLESALE | DISTRIBUTOR
-  tier         String   @default("tier4") // tier1..tier4 price tier
-  creditLimit  Float    @default(0)
-  creditBalance Float  @default(0) // money credited back (out-of-stock lines) — admin-visible only
-  status       String   @default("PENDING") // PENDING | APPROVED | SUSPENDED
-  approvedAt   DateTime?
-  approvedBy   String   @default("")
-  source       String   @default("WEB") // WEB | ERP
-  erpId        String   @default("")
-  createdBy    String   @default("") // "WEB" | "ADMIN" | salesperson name (salesteam portal)
+  id                 String    @id @default(cuid())
+  name               String
+  shopName           String    @default("")
+  phone              String    @unique
+  email              String    @default("")
+  password           String    @default("")
+  mustChangePassword Boolean   @default(false) // true = force the set-new-password popup on next login (migrated accounts)
+  gstin              String    @default("")
+  address            String    @default("") @db.Text
+  city               String    @default("")
+  pincode            String    @default("")
+  customerType       String    @default("RETAILER") // RETAILER | WHOLESALE | SEMI_WHOLESALE | DISTRIBUTOR
+  tier               String    @default("tier4") // tier1..tier4 price tier
+  creditLimit        Float     @default(0)
+  creditBalance      Float     @default(0) // money credited back (out-of-stock lines) — admin-visible only
+  status             String    @default("PENDING") // PENDING | APPROVED | SUSPENDED
+  approvedAt         DateTime?
+  approvedBy         String    @default("")
+  source             String    @default("WEB") // WEB | ERP
+  erpId              String    @default("")
+  createdBy          String    @default("") // "WEB" | "ADMIN" | salesperson name (salesteam portal)
   // Store map — pin dropped by the buyer at signup (MAP/GPS) or placed by admin (ADMIN).
   // Nullable: pre-map customers have no pin until signup-with-map or an admin drops one.
-  lat          Float?
-  lng          Float?
-  geoSource    String   @default("") // MAP | GPS | ADMIN
-  geoUpdatedAt DateTime?
-  orders       Int      @default(0)
-  totalSpent   Float    @default(0)
-  createdAt    DateTime @default(now())
+  lat                Float?
+  lng                Float?
+  geoSource          String    @default("") // MAP | GPS | ADMIN
+  geoUpdatedAt       DateTime?
+  orders             Int       @default(0)
+  totalSpent         Float     @default(0)
+  createdAt          DateTime  @default(now())
 }
 
 // ───────────────────────── ORDERS (OTP + unit-aware items) ─────────────────────────
 
 model Order {
-  id             String      @id @default(cuid())
-  invoiceNo      String      @default("")
-  otp            String      @default("") // 4-digit delivery OTP
-  otpSentAt      DateTime?
-  items          OrderItem[]
-  totalCases     Int         @default(0)
-  totalUnits     Int         @default(0)
-  itemTotal      Float
-  gstAmount      Float       @default(0)
-  deliveryFee    Float       @default(0)
-  discount       Float       @default(0)
-  couponCode     String      @default("")
-  offerId        String      @default("")
-  grandTotal     Float
-  totalSavings   Float       @default(0)
-  customerId     String      @default("")
-  customerName   String
-  customerType   String      @default("GUEST") // GUEST | RETAILER | WHOLESALE | DISTRIBUTOR
-  priceTier      String      @default("tier4")
-  phone          String
-  email          String      @default("")
-  addressLine    String @db.Text
-  city           String
-  pincode        String
-  zone           String      @default("")
-  slot           String      @default("Express 2-hour")
-  paymentMethod  String      @default("UPI")
-  paymentStatus  String      @default("PENDING")
-  waOptIn        Boolean     @default(false) // customer consented to WhatsApp order updates at checkout
+  id                  String      @id @default(cuid())
+  invoiceNo           String      @default("")
+  otp                 String      @default("") // 4-digit delivery OTP
+  otpSentAt           DateTime?
+  items               OrderItem[]
+  totalCases          Int         @default(0)
+  totalUnits          Int         @default(0)
+  itemTotal           Float
+  gstAmount           Float       @default(0)
+  deliveryFee         Float       @default(0)
+  discount            Float       @default(0)
+  couponCode          String      @default("")
+  offerId             String      @default("")
+  grandTotal          Float
+  totalSavings        Float       @default(0)
+  customerId          String      @default("")
+  customerName        String
+  customerType        String      @default("GUEST") // GUEST | RETAILER | WHOLESALE | DISTRIBUTOR
+  priceTier           String      @default("tier4")
+  phone               String
+  email               String      @default("")
+  addressLine         String      @db.Text
+  city                String
+  pincode             String
+  zone                String      @default("")
+  slot                String      @default("Express 2-hour")
+  paymentMethod       String      @default("UPI")
+  paymentStatus       String      @default("PENDING")
+  waOptIn             Boolean     @default(false) // customer consented to WhatsApp order updates at checkout
   // Task 15: fulfillment — DELIVERY (to buyer address, pack pricing) | PICKUP (from warehouse, per-piece slab pricing)
-  fulfillment          String  @default("DELIVERY")
-  pickupWarehouseId    String  @default("")
-  pickupWarehouseName  String  @default("")
+  fulfillment         String      @default("DELIVERY")
+  pickupWarehouseId   String      @default("")
+  pickupWarehouseName String      @default("")
   // serving warehouse — pickup warehouse, or the nearest/default godown for delivery orders
-  warehouseId          String  @default("")
-  warehouseName        String  @default("")
-  confirmedAt    DateTime?   // set when admin confirms the order (stock checked here)
-  confirmedBy    String      @default("")
+  warehouseId         String      @default("")
+  warehouseName       String      @default("")
+  confirmedAt         DateTime? // set when admin confirms the order (stock checked here)
+  confirmedBy         String      @default("")
   // warehouse-manager verification (N4): the serving godown's manager marks each line
   // available / not-available BEFORE the Super Admin confirms — verifiedAt/By stamp it
-  verifiedAt     DateTime?   // set when the warehouse manager submits the line verification
-  verifiedBy     String      @default("") // manager name (or Super Admin)
-  nextDeliveryAt String      @default("") // planned next delivery date for out-of-stock lines
-  editedAt       DateTime?   // last time admin edited items/prices (customer is NOT told until sendUpdatedList)
-  editedBy       String      @default("") // who edited (Super Admin / manager name)
-  customerNotifiedAt DateTime? // set when admin sends the updated order list to the customer
-  shippingStatus String      @default("PENDING")
-  status         String      @default("PENDING")
-  source         String      @default("WEB")
-  storeId        String      @default("")
-  salesPerson    String      @default("")
-  deliveryMan    String      @default("")
-  note           String      @default("")
-  createdAt      DateTime    @default(now())
+  verifiedAt          DateTime? // set when the warehouse manager submits the line verification
+  verifiedBy          String      @default("") // manager name (or Super Admin)
+  nextDeliveryAt      String      @default("") // planned next delivery date for out-of-stock lines
+  editedAt            DateTime? // last time admin edited items/prices (customer is NOT told until sendUpdatedList)
+  editedBy            String      @default("") // who edited (Super Admin / manager name)
+  customerNotifiedAt  DateTime? // set when admin sends the updated order list to the customer
+  shippingStatus      String      @default("PENDING")
+  status              String      @default("PENDING")
+  source              String      @default("WEB")
+  storeId             String      @default("")
+  salesPerson         String      @default("")
+  deliveryMan         String      @default("")
+  note                String      @default("")
+  createdAt           DateTime    @default(now())
 }
 
 model OrderItem {
-  id        String  @id @default(cuid())
-  orderId   String
-  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  productId String
-  product   Product @relation(fields: [productId], references: [id])
-  sku       String
-  name      String
-  image     String  @default("")
-  unitType  String  @default("SINGLE") // SINGLE | PACK | BULK
-  packQty   Int     @default(1)
-  qty       Float // number of that unit type
-  pieces    Float // total pieces = qty * packQty
-  unitPrice Float // price per unit type
-  discount  Float   @default(0)
-  gst       Float   @default(18)
-  hsn       String  @default("")
-  total     Float
-  barcode   String  @default("")
-  serialNo  Int     @default(0) // per-order serial (1..n) assigned at admin confirm
-  lineStatus String @default("OK") // OK = ships now | NEXT_PLAN = out of stock, next delivery + credited
-  plannedNote String @default("") // e.g. "Next delivery 05 Nov 2026 — amount credited"
+  id          String  @id @default(cuid())
+  orderId     String
+  order       Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product @relation(fields: [productId], references: [id])
+  sku         String
+  name        String
+  image       String  @default("")
+  unitType    String  @default("SINGLE") // SINGLE | PACK | BULK
+  packQty     Int     @default(1)
+  qty         Float // number of that unit type
+  pieces      Float // total pieces = qty * packQty
+  unitPrice   Float // price per unit type
+  discount    Float   @default(0)
+  gst         Float   @default(18)
+  hsn         String  @default("")
+  total       Float
+  barcode     String  @default("")
+  serialNo    Int     @default(0) // per-order serial (1..n) assigned at admin confirm
+  lineStatus  String  @default("OK") // OK = ships now | NEXT_PLAN = out of stock, next delivery + credited
+  plannedNote String  @default("") // e.g. "Next delivery 05 Nov 2026 — amount credited"
 }
 
 // ───────────────────────── WAREHOUSES (multi-godown stock) ─────────────────────────
 
 model Warehouse {
-  id        String   @id @default(cuid())
-  name      String
-  code      String   @default("")
-  source    String   @default("LOCAL") // ERP = mirrored from universal API · LOCAL = admin-created
-  address   String   @default("") @db.Text
-  city      String   @default("")
-  phone     String   @default("")
-  image     String   @default("") // godown photo shown on the customer warehouse-chooser (admin uploads/edits)
-  isDefault Boolean  @default(false)
-  active    Boolean  @default(true)
-  sortOrder Int      @default(0)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  stocks    WarehouseStock[]
-  managers  WarehouseManager[]
-  transfersFrom StockTransfer[] @relation("transfersFrom")
-  transfersTo   StockTransfer[] @relation("transfersTo")
+  id            String             @id @default(cuid())
+  name          String
+  code          String             @default("")
+  source        String             @default("LOCAL") // ERP = mirrored from universal API · LOCAL = admin-created
+  address       String             @default("") @db.Text
+  city          String             @default("")
+  phone         String             @default("")
+  image         String             @default("") // godown photo shown on the customer warehouse-chooser (admin uploads/edits)
+  // Store map pin + service area — the admin pins the godown on the Store Map
+  // (or pastes coordinates) and lists the nearby cities/towns it serves; a
+  // customer whose profile city is in that list gets this godown AUTO-SELECTED
+  // as their default warehouse (no chooser step).
+  lat           Float?
+  lng           Float?
+  geoSource     String             @default("") // ADMIN = pin placed from the admin Store Map
+  nearbyCities  String             @default("[]") // JSON string[] — cities/towns this godown serves
+  isDefault     Boolean            @default(false)
+  active        Boolean            @default(true)
+  sortOrder     Int                @default(0)
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+  stocks        WarehouseStock[]
+  managers      WarehouseManager[]
+  transfersFrom StockTransfer[]    @relation("transfersFrom")
+  transfersTo   StockTransfer[]    @relation("transfersTo")
 }
 
 model WarehouseStock {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   warehouseId String
   warehouse   Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
   productId   String
-  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
-  qty         Int      @default(0)
-  updatedAt   DateTime @updatedAt
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  qty         Int       @default(0)
+  updatedAt   DateTime  @updatedAt
 
   @@unique([warehouseId, productId])
   @@index([productId])
@@ -317,18 +325,18 @@ model WarehouseStock {
 // ───────────────────────── STOCK TRANSFERS (warehouse → warehouse, single or bulk) ─────────────────────────
 
 model StockTransfer {
-  id              String    @id @default(cuid())
-  code            String    @unique // TRF-0001
+  id              String              @id @default(cuid())
+  code            String              @unique // TRF-0001
   fromWarehouseId String
-  fromWarehouse   Warehouse @relation("transfersFrom", fields: [fromWarehouseId], references: [id])
+  fromWarehouse   Warehouse           @relation("transfersFrom", fields: [fromWarehouseId], references: [id])
   toWarehouseId   String
-  toWarehouse     Warehouse @relation("transfersTo", fields: [toWarehouseId], references: [id])
-  status          String    @default("RECEIVED") // RECEIVED = executed atomically on create
-  note            String    @default("")
-  itemCount       Int       @default(0)
-  totalQty        Int       @default(0)
-  createdBy       String    @default("Super Admin")
-  createdAt       DateTime  @default(now())
+  toWarehouse     Warehouse           @relation("transfersTo", fields: [toWarehouseId], references: [id])
+  status          String              @default("RECEIVED") // RECEIVED = executed atomically on create
+  note            String              @default("")
+  itemCount       Int                 @default(0)
+  totalQty        Int                 @default(0)
+  createdBy       String              @default("Super Admin")
+  createdAt       DateTime            @default(now())
   items           StockTransferItem[]
 }
 
@@ -345,54 +353,54 @@ model StockTransferItem {
 // ───────────────────────── OFFERS & COUPONS (Big Million Days engine) ─────────────────────────
 
 model Offer {
-  id            String   @id @default(cuid())
-  name          String
-  slug          String   @unique
-  type          String   @default("MEGA_SALE") // FESTIVAL | SEASON | MEGA_SALE | CLEARANCE
-  headline      String   @default("") @db.Text
-  subText       String   @default("") @db.Text
-  ctaText       String   @default("Shop Now")
-  ctaUrl        String   @default("#deals")
-  bannerImage   String   @default("")
-  contentPosition String @default("TOP-LEFT") // where promo copy + CTA sit on the 16:9 banner: TOP-LEFT | TOP-RIGHT | CENTER | BOTTOM-LEFT | BOTTOM-RIGHT
-  bgColor       String   @default("#111111")
-  textColor     String   @default("#facc15")
+  id               String    @id @default(cuid())
+  name             String
+  slug             String    @unique
+  type             String    @default("MEGA_SALE") // FESTIVAL | SEASON | MEGA_SALE | CLEARANCE
+  headline         String    @default("") @db.Text
+  subText          String    @default("") @db.Text
+  ctaText          String    @default("Shop Now")
+  ctaUrl           String    @default("#deals")
+  bannerImage      String    @default("")
+  contentPosition  String    @default("TOP-LEFT") // where promo copy + CTA sit on the 16:9 banner: TOP-LEFT | TOP-RIGHT | CENTER | BOTTOM-LEFT | BOTTOM-RIGHT
+  bgColor          String    @default("#111111")
+  textColor        String    @default("#facc15")
   // Offer style v2 — per-element admin styling with SEPARATE laptop & mobile values ("" / 0 = theme auto)
-  kickerColor      String @default("") // small "Limited Period Campaign" line; empty = textColor
-  kickerSize       Int    @default(0)  // px laptop; 0 = auto
-  kickerSizeM      Int    @default(0)  // px mobile; 0 = auto
-  headlineColor    String @default("") // empty = textColor
-  headlineSize     Int    @default(0)  // px laptop; 0 = auto
-  headlineSizeM    Int    @default(0)  // px mobile; 0 = auto
-  subColor         String @default("") // description line; empty = textColor
-  subSize          Int    @default(0)
-  subSizeM         Int    @default(0)
-  buttonBg         String @default("") // empty = brand black
-  buttonTextColor  String @default("") // empty = brand yellow
-  buttonSize       Int    @default(0)
-  buttonSizeM      Int    @default(0)
-  padTop           Int    @default(50) // content block padding, laptop px
-  padBottom        Int    @default(50)
-  padLeft          Int    @default(50)
-  padRight         Int    @default(50)
-  padTopM          Int    @default(0) // px mobile; 0 = auto-derive (brand 14–24px)
-  padBottomM       Int    @default(0)
-  padLeftM         Int    @default(0)
-  padRightM        Int    @default(0)
-  marqueeBg        String @default("") // yellow scrolling bar; empty = brand yellow
-  marqueeTextColor String @default("") // empty = black
-  marqueeSize      Int    @default(0)
-  marqueeSizeM     Int    @default(0)
-  heroSlot      Boolean  @default(true) // auto-appear in homepage hero
-  startAt       DateTime?
-  endAt         DateTime?
-  scopeType     String   @default("ALL") // ALL | BRAND | CATEGORY | PRODUCT
-  scopeIds      String   @default("[]") @db.Text // JSON id list
-  discountType  String   @default("PERCENT") // PERCENT | AMOUNT
-  discountValue Float    @default(0)
-  minOrder      Float    @default(0)
-  active        Boolean  @default(true)
-  createdAt     DateTime @default(now())
+  kickerColor      String    @default("") // small "Limited Period Campaign" line; empty = textColor
+  kickerSize       Int       @default(0) // px laptop; 0 = auto
+  kickerSizeM      Int       @default(0) // px mobile; 0 = auto
+  headlineColor    String    @default("") // empty = textColor
+  headlineSize     Int       @default(0) // px laptop; 0 = auto
+  headlineSizeM    Int       @default(0) // px mobile; 0 = auto
+  subColor         String    @default("") // description line; empty = textColor
+  subSize          Int       @default(0)
+  subSizeM         Int       @default(0)
+  buttonBg         String    @default("") // empty = brand black
+  buttonTextColor  String    @default("") // empty = brand yellow
+  buttonSize       Int       @default(0)
+  buttonSizeM      Int       @default(0)
+  padTop           Int       @default(50) // content block padding, laptop px
+  padBottom        Int       @default(50)
+  padLeft          Int       @default(50)
+  padRight         Int       @default(50)
+  padTopM          Int       @default(0) // px mobile; 0 = auto-derive (brand 14–24px)
+  padBottomM       Int       @default(0)
+  padLeftM         Int       @default(0)
+  padRightM        Int       @default(0)
+  marqueeBg        String    @default("") // yellow scrolling bar; empty = brand yellow
+  marqueeTextColor String    @default("") // empty = black
+  marqueeSize      Int       @default(0)
+  marqueeSizeM     Int       @default(0)
+  heroSlot         Boolean   @default(true) // auto-appear in homepage hero
+  startAt          DateTime?
+  endAt            DateTime?
+  scopeType        String    @default("ALL") // ALL | BRAND | CATEGORY | PRODUCT
+  scopeIds         String    @default("[]") @db.Text // JSON id list
+  discountType     String    @default("PERCENT") // PERCENT | AMOUNT
+  discountValue    Float     @default(0)
+  minOrder         Float     @default(0)
+  active           Boolean   @default(true)
+  createdAt        DateTime  @default(now())
 }
 
 model Coupon {
@@ -437,13 +445,13 @@ model Page {
 }
 
 model SeoMeta {
-  path            String  @id // e.g. "/", "/catalog", "/brands"
-  title           String  @default("")
-  description     String  @default("") @db.Text
-  keywords        String  @default("")
-  ogImage         String  @default("")
-  noindex         Boolean @default(false)
-  extraHead       String  @default("")
+  path        String  @id // e.g. "/", "/catalog", "/brands"
+  title       String  @default("")
+  description String  @default("") @db.Text
+  keywords    String  @default("")
+  ogImage     String  @default("")
+  noindex     Boolean @default(false)
+  extraHead   String  @default("")
 }
 
 // ───────────────────────── ERP SYNC (owner's ERP MySQL <-> ecommerce) ─────────────────────────
@@ -529,29 +537,29 @@ model PriceSlab {
 }
 
 model Slider {
-  id          String  @id @default(cuid())
-  heading     String
-  content     String  @default("") @db.Text
-  buttonText  String  @default("Shop Now")
-  buttonUrl   String  @default("#deals")
-  image       String  @default("")
-  mobileImage String  @default("") // 3:4 portrait artwork shown on phones (art direction)
-  kicker      String  @default("") // small uppercase eyebrow line above the heading
-  highlight   String  @default("") // headline words shown in yellow accent (two-tone, like old artwork)
-  chips       String  @default("") // comma-separated USP chips, e.g. "Wide Product Range,Trusted Quality"
-  tagline     String  @default("") // script-font tagline, top-right on wide screens
-  mobilePosition String @default("") // 9-zone copy placement on phones, e.g. TOP-LEFT
-  textColor   String  @default("DARK") // DARK (light walls) or LIGHT (dark walls) — no scrim is drawn
-  headingScale String @default("M") // S / M / L headline size — content must fit the vacant space
+  id              String  @id @default(cuid())
+  heading         String
+  content         String  @default("") @db.Text
+  buttonText      String  @default("Shop Now")
+  buttonUrl       String  @default("#deals")
+  image           String  @default("")
+  mobileImage     String  @default("") // 3:4 portrait artwork shown on phones (art direction)
+  kicker          String  @default("") // small uppercase eyebrow line above the heading
+  highlight       String  @default("") // headline words shown in yellow accent (two-tone, like old artwork)
+  chips           String  @default("") // comma-separated USP chips, e.g. "Wide Product Range,Trusted Quality"
+  tagline         String  @default("") // script-font tagline, top-right on wide screens
+  mobilePosition  String  @default("") // 9-zone copy placement on phones, e.g. TOP-LEFT
+  textColor       String  @default("DARK") // DARK (light walls) or LIGHT (dark walls) — no scrim is drawn
+  headingScale    String  @default("M") // S / M / L headline size — content must fit the vacant space
   // Hero v5 — per-element styling controls (Admin → Website Management → Hero Section)
   kickerColor     String  @default("") // hex; empty = theme ink
-  kickerSize      Int     @default(0)  // px desktop; 0 = auto
+  kickerSize      Int     @default(0) // px desktop; 0 = auto
   headingColor    String  @default("") // hex; empty = theme ink
-  headingSize     Int     @default(0)  // px desktop; 0 = auto (headingScale presets)
+  headingSize     Int     @default(0) // px desktop; 0 = auto (headingScale presets)
   headingColors   String  @default("[]") // JSON palette cycling across *star* words in the heading
   highlightColor  String  @default("") // hex for the `highlight` words; empty = amber
   contentColor    String  @default("")
-  contentSize     Int     @default(0)  // px desktop; 0 = auto
+  contentSize     Int     @default(0) // px desktop; 0 = auto
   taglineColor    String  @default("")
   buttonBg        String  @default("") // hex; empty = brand black
   buttonTextColor String  @default("") // hex; empty = brand yellow
@@ -559,9 +567,9 @@ model Slider {
   padBottom       Int     @default(50)
   padLeft         Int     @default(50)
   padRight        Int     @default(50)
-  position    String  @default("LEFT")
-  active      Boolean @default(true)
-  sortOrder   Int     @default(0)
+  position        String  @default("LEFT")
+  active          Boolean @default(true)
+  sortOrder       Int     @default(0)
 }
 
 model Ad {
@@ -676,13 +684,13 @@ model Color {
 // ───────────────────────── CUSTOMER LOGIN OTP (Amazon/Flipkart-style flows) ─────────────────────────
 
 model OtpCode {
-  id        String   @id @default(cuid())
-  identifier String  // phone (10-digit) or email (lowercased)
-  code      String   // 6-digit OTP
-  purpose   String   @default("LOGIN") // LOGIN | RESET
-  expiresAt DateTime
-  consumed  Boolean  @default(false)
-  createdAt DateTime @default(now())
+  id         String   @id @default(cuid())
+  identifier String // phone (10-digit) or email (lowercased)
+  code       String // 6-digit OTP
+  purpose    String   @default("LOGIN") // LOGIN | RESET
+  expiresAt  DateTime
+  consumed   Boolean  @default(false)
+  createdAt  DateTime @default(now())
 
   @@index([identifier, purpose])
 }

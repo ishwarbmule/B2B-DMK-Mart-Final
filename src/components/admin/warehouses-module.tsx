@@ -11,12 +11,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import {
-  Loader2, MapPin, Package, Pencil, Phone, Plus, RefreshCcw, Search, Star, Trash2,
+  Loader2, MapPin, MapPinned, Package, Pencil, Phone, Plus, RefreshCcw, Search, Star, Trash2,
   Warehouse as WarehouseIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, ImageField, ModuleHeader } from "./ui-bits";
 import { formatINR } from "@/lib/store";
+import { KOLHAR_NEARBY, PUNE_NEARBY } from "@/lib/maharashtra";
+import StoreLocationPicker, { type PickedLocation } from "@/components/store-map/store-location-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -27,6 +29,7 @@ import { Switch } from "@/components/ui/switch";
 export type Wh = {
   id: string; name: string; code: string; source: string;
   address: string; city: string; phone: string; image?: string;
+  lat: number | null; lng: number | null; geoSource: string; nearbyCities: string[];
   isDefault: boolean; active: boolean; sortOrder: number;
   createdAt: string; updatedAt: string;
   productCount: number; totalStock: number;
@@ -37,8 +40,34 @@ type ProductRow = {
   qty: number; unit: string; packQty: number; dealerPrice: number; mrp: number; stock: number;
 };
 
-type FormState = { name: string; code: string; city: string; address: string; phone: string; image: string; sortOrder: string; isDefault: boolean; active: boolean };
-const EMPTY_FORM: FormState = { name: "", code: "", city: "", address: "", phone: "", image: "", sortOrder: "0", isDefault: false, active: true };
+type FormState = { name: string; code: string; city: string; address: string; phone: string; image: string; sortOrder: string; isDefault: boolean; active: boolean; lat: string; lng: string; pinLink: string; nearbyText: string };
+const EMPTY_FORM: FormState = { name: "", code: "", city: "", address: "", phone: "", image: "", sortOrder: "0", isDefault: false, active: true, lat: "", lng: "", pinLink: "", nearbyText: "" };
+
+/** Accepts a pasted Google Maps link ("…/@19.1234,74.4567,…" / "…?q=19.1234,74.4567")
+ *  or plain "19.1234, 74.4567" coordinates → { lat, lng } (null when nothing parses). */
+export function parseMapPin(input: string): { lat: number; lng: number } | null {
+  const s = (input || "").trim();
+  if (!s) return null;
+  const patterns = [
+    /@(-?\d{1,2}\.\d{3,}),(-?\d{1,3}\.\d{3,})/,                              // @lat,lng in place URLs
+    /[?&](?:q|query|ll|destination)=(-?\d{1,2}\.\d{3,}),(-?\d{1,3}\.\d{3,})/, // ?q=lat,lng share links
+    /^(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})$/,                       // plain coordinates
+  ];
+  for (const re of patterns) {
+    const m = s.match(re);
+    if (m) {
+      const lat = parseFloat(m[1]);
+      const lng = parseFloat(m[2]);
+      if (Math.abs(lat) <= 90 && Math.abs(lng) <= 180 && !(lat === 0 && lng === 0)) return { lat, lng };
+    }
+  }
+  return null;
+}
+
+/** textarea content (one city per line and/or comma separated) → clean list */
+function nearbyListFromText(text: string): string[] {
+  return text.split(/[\n,]+/).map((c) => c.trim()).filter(Boolean);
+}
 
 const slimScroll = "[scrollbar-width:thin] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-gray-700";
 
@@ -65,7 +94,13 @@ export function WarehousesModule({ token }: { token: string }) {
 
   const openEdit = (w: Wh) => {
     setEditing(w);
-    setForm({ name: w.name, code: w.code, city: w.city, address: w.address, phone: w.phone, image: w.image || "", sortOrder: String(w.sortOrder), isDefault: w.isDefault, active: w.active });
+    setForm({
+      name: w.name, code: w.code, city: w.city, address: w.address, phone: w.phone, image: w.image || "",
+      sortOrder: String(w.sortOrder), isDefault: w.isDefault, active: w.active,
+      lat: w.lat != null ? String(w.lat) : "", lng: w.lng != null ? String(w.lng) : "",
+      pinLink: "",
+      nearbyText: (w.nearbyCities || []).join(", "),
+    });
     setFormOpen(true);
   };
 
@@ -73,10 +108,22 @@ export function WarehousesModule({ token }: { token: string }) {
     if (!form.name.trim()) { toast.error("Name is required"); return; }
     setSaving(true);
     try {
-      const payload = { ...form, name: form.name.trim(), code: form.code.trim(), sortOrder: Number(form.sortOrder) || 0 };
+      // store-map pin — map picker / pasted Google link / manual coordinates
+      const lat = parseFloat(form.lat);
+      const lng = parseFloat(form.lng);
+      const hasPin = Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
+      const nearby = nearbyListFromText(form.nearbyText);
+      const payload = {
+        ...form,
+        name: form.name.trim(), code: form.code.trim(), sortOrder: Number(form.sortOrder) || 0,
+        lat: hasPin ? lat : null,
+        lng: hasPin ? lng : null,
+        geoSource: hasPin ? "ADMIN" : "",
+        nearbyCities: nearby,
+      };
       if (editing) {
         await call(`/api/admin/warehouses/${editing.id}`, { method: "PATCH", body: JSON.stringify(payload) });
-        toast.success(`Saved "${form.name}"`);
+        toast.success(`Saved "${form.name}"${hasPin ? " with map pin" : ""}${nearby.length ? ` · serves ${nearby.length} cities/towns` : ""}`);
       } else {
         await call("/api/admin/warehouses", { method: "POST", body: JSON.stringify(payload) });
         toast.success(`Warehouse "${form.name}" created`);
@@ -187,6 +234,18 @@ export function WarehousesModule({ token }: { token: string }) {
                 {w.city && <p className="flex items-center gap-1.5"><MapPin className="h-3 w-3 shrink-0 text-gray-400" /> {w.city}</p>}
                 {w.phone && <p className="flex items-center gap-1.5"><Phone className="h-3 w-3 shrink-0 text-gray-400" /> {w.phone}</p>}
                 {w.address && <p className="line-clamp-2 text-gray-500">{w.address}</p>}
+                <p className="flex items-center gap-1.5">
+                  <MapPinned className="h-3 w-3 shrink-0 text-gray-400" />
+                  {w.nearbyCities?.length
+                    ? <span className="font-semibold text-gray-700">Serves {w.nearbyCities.length} nearby cities/towns</span>
+                    : <span className="text-gray-400">No nearby cities set — customers won't be auto-matched</span>}
+                </p>
+                <p className="flex items-center gap-1.5">
+                  <MapPin className={`h-3 w-3 shrink-0 ${w.lat != null ? "text-emerald-600" : "text-gray-400"}`} />
+                  {w.lat != null && w.lng != null
+                    ? <span>Pinned on map · {w.lat.toFixed(4)}, {w.lng.toFixed(4)}</span>
+                    : <span className="text-gray-400">No map pin yet</span>}
+                </p>
               </div>
 
               <p className="mt-3 border-t pt-2.5 text-[11px] font-bold text-gray-700">
@@ -261,6 +320,61 @@ export function WarehousesModule({ token }: { token: string }) {
             <div className="sm:col-span-2">
               <Label className="text-[10px] font-bold uppercase text-gray-400">Sort order</Label>
               <Input type="number" min={0} value={form.sortOrder} onChange={(e) => setForm((f) => ({ ...f, sortOrder: e.target.value }))} className="mt-1 h-11 border-gray-700 bg-gray-900 text-white" />
+            </div>
+
+            {/* ── STORE-MAP PIN — picker below, Google link paste, or manual coords ── */}
+            <div className="sm:col-span-2">
+              <Label className="text-[10px] font-bold uppercase text-gray-400">Location pin (Store Map + customer auto-matching)</Label>
+              <div className="mt-1 grid grid-cols-2 gap-2">
+                <Input
+                  value={form.pinLink}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    const hit = parseMapPin(v);
+                    if (hit) setForm((f) => ({ ...f, pinLink: v, lat: String(hit.lat), lng: String(hit.lng) }));
+                    else setForm((f) => ({ ...f, pinLink: v }));
+                  }}
+                  placeholder="Paste a Google Maps link…"
+                  className="col-span-2 h-11 border-gray-700 bg-gray-900 text-white placeholder:text-gray-600"
+                />
+                <Input value={form.lat} onChange={(e) => setForm((f) => ({ ...f, lat: e.target.value }))} placeholder="Latitude" inputMode="decimal" className="h-11 border-gray-700 bg-gray-900 text-white placeholder:text-gray-600" />
+                <Input value={form.lng} onChange={(e) => setForm((f) => ({ ...f, lng: e.target.value }))} placeholder="Longitude" inputMode="decimal" className="h-11 border-gray-700 bg-gray-900 text-white placeholder:text-gray-600" />
+              </div>
+              {parseMapPin(form.pinLink) && (
+                <p className="mt-1 text-[10px] font-semibold text-emerald-400">Pin found: {parseMapPin(form.pinLink)!.lat.toFixed(5)}, {parseMapPin(form.pinLink)!.lng.toFixed(5)} — filled below</p>
+              )}
+              <div className="mt-2 overflow-hidden rounded-lg border border-gray-800 bg-gray-900">
+                <StoreLocationPicker
+                  lat={parseFloat(form.lat) || null}
+                  lng={parseFloat(form.lng) || null}
+                  onChange={(loc: PickedLocation) => setForm((f) => ({ ...f, lat: String(loc.lat), lng: String(loc.lng), pinLink: "" }))}
+                  autoQuery={[form.city, form.address].filter(Boolean).join(" ")}
+                  fitKey={1}
+                  compact
+                />
+              </div>
+              <p className="mt-1 text-[10px] text-gray-500">Click the map to drop / move the pin, search a place above it, paste a Google link, or type coordinates — all fill the same pin.</p>
+            </div>
+
+            {/* ── NEARBY CITIES / TOWNS — the service area that auto-selects this godown ── */}
+            <div className="sm:col-span-2">
+              <Label className="text-[10px] font-bold uppercase text-gray-400">Nearby cities / towns this godown serves</Label>
+              <p className="mb-1.5 mt-1 text-[10px] text-gray-500">
+                One per line or comma separated. A customer whose profile city is in this list gets THIS warehouse selected automatically as their default (no chooser step) — and sees only this godown's products.
+              </p>
+              <textarea
+                value={form.nearbyText}
+                onChange={(e) => setForm((f) => ({ ...f, nearbyText: e.target.value }))}
+                rows={5}
+                placeholder={"Pune\nPimpri-Chinchwad\nChakan\nLonavala"}
+                className={`w-full rounded-lg border border-gray-700 bg-gray-900 p-2.5 text-xs text-white placeholder:text-gray-600 ${slimScroll}`}
+              />
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] font-bold text-gray-500">{nearbyListFromText(form.nearbyText).length} entries</span>
+                <button onClick={() => setForm((f) => ({ ...f, nearbyText: PUNE_NEARBY.join(", ") }))} className="rounded-full border border-gray-700 px-2.5 py-1 text-[10px] font-bold text-gray-300 hover:border-yellow-400 hover:text-yellow-400">Fill Pune belt ({PUNE_NEARBY.length})</button>
+                <button onClick={() => setForm((f) => ({ ...f, nearbyText: KOLHAR_NEARBY.join(", ") }))} className="rounded-full border border-gray-700 px-2.5 py-1 text-[10px] font-bold text-gray-300 hover:border-yellow-400 hover:text-yellow-400">Fill Kolhar belt ({KOLHAR_NEARBY.length})</button>
+                <button onClick={() => setForm((f) => ({ ...f, nearbyText: "" }))} className="rounded-full border border-gray-700 px-2.5 py-1 text-[10px] font-bold text-gray-400 hover:border-red-400 hover:text-red-400">Clear</button>
+              </div>
             </div>
             {/* godown photo — the customer warehouse-chooser card image (public/wh-*.png is the placeholder) */}
             <div className="sm:col-span-2">

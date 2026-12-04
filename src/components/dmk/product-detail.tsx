@@ -9,8 +9,8 @@ import { useRouter } from "next/navigation";
 import { useCartStore, formatINR, lineKey, unitPriceFor } from "@/lib/store";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { discountPct, type DProduct } from "@/lib/types";
-import { useCustomerSession } from "@/lib/customer-client";
-import type { Fulfillment } from "@/lib/pricing";
+import { useCustomerSession, currentTier } from "@/lib/customer-client";
+import { deliveryUnitPrice, type Fulfillment } from "@/lib/pricing";
 import { toCartItem, ProductCard, QtyInput, StockDot } from "./product-card";
 
 export function ProductDetail({ p, related }: { p: DProduct; related: DProduct[] }) {
@@ -77,7 +77,9 @@ export function ProductDetail({ p, related }: { p: DProduct; related: DProduct[]
   const unitItem = toCartItem(p, "SINGLE");
   const up = unitPriceFor(unitItem, mode); // follows the selected pricing card
   const pickupRate = unitPriceFor(unitItem, "PICKUP");
-  const deliveryRate = unitPriceFor(unitItem, "DELIVERY");
+  // DELIVERY rate = the admin-set per-piece delivery rate (same for every buyer;
+  // a city override wins when present) — the rate delivery orders actually bill.
+  const deliveryRate = deliveryUnitPrice(p, currentTier(), "SINGLE");
   const lineTotal = Math.round(up * qty * 100) / 100;
   const key = lineKey(p.id, "SINGLE");
   const inCart = hydrated ? items.find((i) => lineKey(i.id, i.unitType) === key)?.qty ?? 0 : 0;

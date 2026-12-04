@@ -6,6 +6,7 @@ import { createHash } from "crypto";
 import { db } from "@/lib/db";
 import { makeCustomerToken, normalizeIdentifier, isHttpsReq } from "@/lib/customer-auth";
 import { rateLimit, clientIp } from "@/lib/rate-limit";
+import { autoWarehouseCookie } from "@/lib/warehouse-auto";
 
 export const dynamic = "force-dynamic";
 
@@ -54,5 +55,9 @@ export async function POST(req: NextRequest) {
     httpOnly: true, sameSite: "lax", secure: isHttpsReq(req),
     path: "/", maxAge: 60 * 60 * 24 * 30,
   });
+  // AUTO-DEFAULT WAREHOUSE — when the buyer's profile city is in a godown's
+  // admin-configured nearby cities, that godown is selected at login itself:
+  // the buyer lands straight in their warehouse's catalog (no chooser step).
+  await autoWarehouseCookie(res, req, customer.city, req.cookies.get("dmk_wh")?.value);
   return res;
 }

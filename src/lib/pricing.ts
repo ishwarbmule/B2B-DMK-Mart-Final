@@ -49,11 +49,15 @@ export function locationPriceFor(locationPrices: string | null | undefined, city
   }
 }
 
-export interface TieredProduct {
-  tier1: number;
-  tier2: number;
-  tier3: number;
-  tier4: number;
+/** What the pricing engine actually READS. Tier columns are optional here: buyer
+ *  payloads (DProduct) ship slabs as undefined when 0/absent, and every lookup
+ *  guards with `> 0` before use. TieredProduct (full server rows) satisfies it
+ *  structurally, so both server routes and client UI call the same engine. */
+export interface SlabInput {
+  tier1?: number;
+  tier2?: number;
+  tier3?: number;
+  tier4?: number;
   /** retail-shelf (MRP) slab — synced from the ERP tier5Mrp column */
   tier5?: number;
   dealerPrice: number;
@@ -66,16 +70,27 @@ export interface TieredProduct {
   locPrice?: LocationPrice;
 }
 
+export interface TieredProduct extends SlabInput {
+  tier1: number;
+  tier2: number;
+  tier3: number;
+  tier4: number;
+}
+
 /** per-piece price for a slab; a buyer-city override (locPrice) wins over every slab */
-export function piecePriceOf(p: TieredProduct, tier: string): number {
+export function piecePriceOf(p: SlabInput, tier: string): number {
   if (p.locPrice?.dealerPrice && p.locPrice.dealerPrice > 0) return p.locPrice.dealerPrice;
-  if (tier === "tier1" && p.tier1 > 0) return p.tier1;
-  if (tier === "tier2" && p.tier2 > 0) return p.tier2;
-  if (tier === "tier3" && p.tier3 > 0) return p.tier3;
-  if (tier === "tier4" && p.tier4 > 0) return p.tier4;
+  const t1 = p.tier1 ?? 0;
+  const t2 = p.tier2 ?? 0;
+  const t3 = p.tier3 ?? 0;
+  const t4 = p.tier4 ?? 0;
+  if (tier === "tier1" && t1 > 0) return t1;
+  if (tier === "tier2" && t2 > 0) return t2;
+  if (tier === "tier3" && t3 > 0) return t3;
+  if (tier === "tier4" && t4 > 0) return t4;
   const t5 = Number(p.tier5 ?? 0);
   if (tier === "tier5" && t5 > 0) return t5;
-  return p.dealerPrice || p.tier4 || 0;
+  return p.dealerPrice || t4 || 0;
 }
 
 export const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -93,7 +108,7 @@ export function piecesForUnit(unitType: string, packQty = 1, piecesPerBox = 0): 
  *   PACK   → packPrice when admin set one, else piece × packQty × 0.94
  *   BULK   → piece × casePieces × 0.88 (legacy rows only — bulk cases are no longer offered)
  */
-export function pickupUnitPrice(p: TieredProduct, tier: string, unitType: string): number {
+export function pickupUnitPrice(p: SlabInput, tier: string, unitType: string): number {
   const piece = piecePriceOf(p, tier);
   if (unitType === "SINGLE") {
     if (p.packPrice && p.packPrice > 0 && (p.packQty || 0) > 0) return round2(p.packPrice / Math.max(1, p.packQty || 1));
@@ -115,7 +130,7 @@ export function pickupUnitPrice(p: TieredProduct, tier: string, unitType: string
  *   PACK   → rate × packQty
  *   BULK   → rate × casePieces (legacy rows only — bulk cases are no longer offered)
  */
-export function deliveryUnitPrice(p: TieredProduct, tier: string, unitType: string): number {
+export function deliveryUnitPrice(p: SlabInput, tier: string, unitType: string): number {
   const cityRate = p.locPrice?.deliveryRate;
   const base = cityRate && cityRate > 0 ? cityRate : p.deliveryRate && p.deliveryRate > 0 ? p.deliveryRate : piecePriceOf(p, tier);
   if (unitType === "SINGLE") return round2(base);
@@ -126,7 +141,7 @@ export function deliveryUnitPrice(p: TieredProduct, tier: string, unitType: stri
 
 /** unit price for a line under a fulfillment mode */
 export function unitPriceForLine(
-  p: TieredProduct,
+  p: SlabInput,
   tier: string,
   unitType: string,
   fulfillment: Fulfillment = "DELIVERY"

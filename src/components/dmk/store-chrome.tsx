@@ -28,6 +28,22 @@ export function StoreChrome({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // LIVE TIER — when the admin changes a customer's price tier (or approval
+  // status) the next /api/auth/me must refetch WITHOUT waiting for a re-login.
+  // Re-sync whenever the tab becomes visible again (and on reconnect), so the
+  // buyer sees their new slab prices the moment they come back to the site.
+  useEffect(() => {
+    const resync = () => {
+      if (document.visibilityState === "visible") useCustomerSession.getState().load();
+    };
+    document.addEventListener("visibilitychange", resync);
+    window.addEventListener("online", resync);
+    return () => {
+      document.removeEventListener("visibilitychange", resync);
+      window.removeEventListener("online", resync);
+    };
+  }, []);
+
   // ?next=checkout return flow — after logging in from the checkout gate, the account
   // page redirects back to this page with ?next=checkout; auto-reopen checkout once the
   // session is confirmed logged-in (guests just stay on the page, cart untouched).

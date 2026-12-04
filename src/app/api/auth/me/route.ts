@@ -8,7 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { customerFromReq, isHttpsReq } from "@/lib/customer-auth";
-import { rankWarehouses } from "@/lib/geo";
+import { rankWarehousesForBuyer } from "@/lib/geo";
 
 export const dynamic = "force-dynamic";
 
@@ -37,9 +37,11 @@ export async function GET(req: NextRequest) {
   const warehouses = await db.warehouse.findMany({
     where: { active: true },
     orderBy: [{ isDefault: "desc" }, { sortOrder: "asc" }],
-    select: { id: true, name: true, code: true, city: true, address: true, phone: true, isDefault: true, sortOrder: true },
+    select: { id: true, name: true, code: true, city: true, address: true, phone: true, isDefault: true, sortOrder: true, nearbyCities: true },
   });
-  const ranked = rankWarehouses(warehouses, customer.city, customer.pincode);
+  // buyer ranking: the ADMIN-CONFIGURED nearby-cities godown sorts first, then
+  // city/pincode score — so the chooser badges the right "home" warehouse
+  const ranked = rankWarehousesForBuyer(warehouses, customer.city, customer.pincode);
   const nearest = ranked[0] ?? null;
 
   const orders = await db.order.findMany({

@@ -36,6 +36,14 @@ export async function GET(req: NextRequest) {
       approved: rows.filter((r) => r.status === "APPROVED").length,
       pending: rows.filter((r) => r.status === "PENDING").length,
     },
+    // godowns on the same map — the admin pins each warehouse here too (manual
+    // pin via the picker or pasted coordinates); pins ride into the warehouse
+    // row and power the auto-default-warehouse city matching
+    warehouses: await db.warehouse.findMany({
+      where: { OR: [{ active: true }, { source: { not: "ERP" } }] },
+      orderBy: [{ isDefault: "desc" }, { name: "asc" }],
+      select: { id: true, name: true, code: true, city: true, address: true, lat: true, lng: true, geoSource: true },
+    }).then((list) => list.map((w) => ({ ...w, pinned: w.lat != null && w.lng != null }))),
     serverTime: new Date().toISOString(),
   });
 }
