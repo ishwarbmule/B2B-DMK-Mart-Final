@@ -102,7 +102,7 @@ export function CartDrawer({ onCheckout }: { onCheckout: (couponCode: string, co
           <div className="mt-2">
             {fulfillment === "PICKUP" ? (
               <p className="flex items-center gap-1 text-[10px] font-semibold text-yellow-400">
-                <Store className="h-3 w-3" /> Warehouse pickup — pack rates · no delivery fee
+                <Store className="h-3 w-3" /> Warehouse pickup — your tier prices · no delivery fee
               </p>
             ) : (
               <p className="flex items-center gap-1 text-[10px] text-gray-300">
@@ -128,7 +128,7 @@ export function CartDrawer({ onCheckout }: { onCheckout: (couponCode: string, co
               <div className="mt-2.5 space-y-2.5">
                 {items.map((i) => {
                   const key = lineKey(i.id, i.unitType);
-                  const up = unitPriceFor(i, fulfillment); // PICKUP → pack rate · DELIVERY → piece rate
+                  const up = unitPriceFor(i, fulfillment); // PICKUP → buyer's tier price · DELIVERY → fixed delivery rate
                   const badge = UNIT_BADGE[i.unitType];
                   return (
                     <div key={key} className="flex gap-2.5 rounded-xl border p-2.5">

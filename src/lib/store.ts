@@ -15,8 +15,9 @@ export interface CartItem {
   slug: string;
   packQty: number;
   piecesPerBox: number;
-  price: number; // per-SINGLE-piece price for the buyer's slab (client-adjusted when logged in)
-  packPrice?: number; // Task 15: admin-set delivery pack rate (delivery PACK lines bill this)
+  price: number; // per-SINGLE-piece PICKUP price for the buyer's own tier (whole rupees; deal price when a deal is on)
+  deliveryRate?: number; // per-piece DELIVERY price — the product's FIXED admin delivery-rate column (whole rupees, same for every buyer)
+  packPrice?: number; // legacy label field, no longer used for billed prices
   mrp: number;
   gst: number;
   unitType: UnitType;
@@ -32,31 +33,20 @@ export function piecesPerUnit(item: Pick<CartItem, "unitType" | "packQty" | "pie
   return Math.max(item.piecesPerBox || 0, (item.packQty || 1) * 4, 1);
 }
 
-/** price per unit of the chosen unit type under the chosen fulfillment mode.
- *  DELIVERY→ SINGLE-PIECE pricing: flat slab piece rate (no pack economics)
- *  PICKUP  → PACK rate: packPrice when set, else piece × packQty × 0.94 (wholesale economics at the counter) */
+/** price per unit of the chosen unit type under the chosen fulfillment mode — OWNER RULES:
+ *  PICKUP   → the buyer's tier piece price (item.price) × pieces for PACK/BULK
+ *  DELIVERY → the product's FIXED delivery rate (item.deliveryRate — same for every
+ *             buyer, never changes with tier) × pieces for PACK/BULK
+ *  (stale carts saved before deliveryRate existed fall back to item.price) */
 export function unitPriceFor(
-  item: Pick<CartItem, "unitType" | "packQty" | "piecesPerBox" | "price" | "packPrice">,
+  item: Pick<CartItem, "unitType" | "packQty" | "piecesPerBox" | "price" | "deliveryRate">,
   fulfillment: Fulfillment = "DELIVERY"
 ): number {
   const ppu = piecesPerUnit(item);
-  if (item.unitType === "SINGLE") {
-    if (fulfillment === "PICKUP") {
-      return item.packPrice && item.packPrice > 0 && item.packQty > 0
-        ? Math.round((item.packPrice / item.packQty) * 100) / 100
-        : Math.round(item.price * 0.94 * 100) / 100;
-    }
-    return item.price;
-  }
-  if (item.unitType === "PACK") {
-    if (fulfillment === "PICKUP") {
-      return item.packPrice && item.packPrice > 0
-        ? item.packPrice
-        : Math.round(item.price * ppu * 0.94 * 100) / 100;
-    }
-    return Math.round(item.price * ppu * 100) / 100;
-  }
-  return Math.round(item.price * ppu * (fulfillment === "PICKUP" ? 0.88 : 1) * 100) / 100;
+  const piece = fulfillment === "PICKUP"
+    ? item.price
+    : item.deliveryRate && item.deliveryRate > 0 ? item.deliveryRate : item.price;
+  return item.unitType === "SINGLE" ? piece : piece * ppu;
 }
 
 export const DELIVERY_FEE = 250; // flat delivery charge on all delivery orders (no free-delivery threshold)

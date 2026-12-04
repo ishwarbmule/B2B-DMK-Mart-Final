@@ -179,8 +179,8 @@ export async function GET(req: NextRequest) {
     id: p.id, sku: p.sku, slug: p.slug, name: p.name,
     dealerPrice: p.dealerPrice, basePrice: p.basePrice, mrp: p.mrp,
     tier1: p.tier1, tier2: p.tier2, tier3: p.tier3, tier4: p.tier4, tier5: p.tier5,
-    // admin-set per-piece delivery rate — the DELIVERY rate billed on delivery
-    // orders (city override wins when present). Same for every buyer.
+    // admin-set per-piece delivery rate — the FIXED delivery price billed on
+    // delivery orders. Same for every buyer; never changes with tier (owner rule).
     deliveryRate: p.deliveryRate,
     ...(buyerCity ? { locPrice: locationPriceFor(p.locationPrices, buyerCity) } : {}),
     packPrice: p.packPrice, packQty: p.packQty, piecesPerBox: p.piecesPerBox, unit: p.unit,

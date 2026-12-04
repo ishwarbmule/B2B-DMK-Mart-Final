@@ -3,7 +3,7 @@
 /**
  * Checkout dialog with the fulfillment popup:
  *   gate → login/create-account required to place an order (guest cart stays free)
- *   mode → "How would you like your order?" PICKUP (pack rate at the warehouse) vs
+ *   mode → "How would you like your order?" PICKUP (your tier price at the warehouse) vs
  *          DELIVERY (single-piece pricing) + nearest-warehouse picker for pickup
  *   address → delivery address form (delivery only)
  *   pay  → PICKUP: order details + confirm order ONLY (no payment options, no dispatch preference)
@@ -94,7 +94,7 @@ export function CheckoutDialog({ open, onOpenChange, couponCode = "", couponDisc
     return `/account?next=${encodeURIComponent(qs ? `${u.pathname}?${qs}` : u.pathname)}`;
   }, [open]);
 
-  // totals under the chosen fulfillment mode (pickup = pack rates · delivery = single-piece prices)
+  // totals under the chosen fulfillment mode (pickup = buyer's tier prices · delivery = fixed delivery rates)
   const t = useMemo(() => cartTotals(items, fulfillment), [items, fulfillment]);
   const chosenWh = warehouses.find((w) => w.id === pickupWh) ?? warehouses[0] ?? null;
   // the buyer's own post-login warehouse choice (dmk_wh cookie) — the cart never
@@ -231,7 +231,7 @@ export function CheckoutDialog({ open, onOpenChange, couponCode = "", couponDisc
               : "Order Confirmed"} · {step === "done" && result ? formatINR(result.grandTotal) : formatINR(grand)}
           </p>
           <p className="text-[10px] text-gray-400">
-            {items.length} lines · {fulfillment === "PICKUP" ? "Warehouse pickup — pack rates · no delivery fee" : "Delivery — single piece prices"}
+            {items.length} lines · {fulfillment === "PICKUP" ? "Warehouse pickup — your tier prices · no delivery fee" : "Delivery — fixed delivery rates"}
           </p>
         </div>
 

@@ -1,18 +1,21 @@
 /**
  * DMK Mart pricing engine (shared by server routes and client UI).
  *
- * Business slabs (Customer.customerType → Product tier column):
- *   tier1 = Distributor · tier2 = Wholesale · tier3 = Semi-Wholesale · tier4 = Retailer · tier5 = MRP (retail shelf)
+ * OWNER RULES — fixed, final, nothing else applies (owner directive, no exceptions):
+ *   PICKUP price   = the buyer's OWN tier column: a tier1 account sees Product.tier1,
+ *                    tier2 → tier2 … tier5 → tier5. No multipliers, no pack economics,
+ *                    no packPrice, no city overrides — the column value, as-is.
+ *   DELIVERY price = Product.deliveryRate (the admin delivery-rate column), FIXED for
+ *                    every buyer — it NEVER changes when a customer's tier changes.
+ *   Both rates are WHOLE RUPEES — the ERP tiers arrive with paise artifacts (49.34);
+ *   the storefront never shows or bills paise.
+ *   Data fallback ONLY when a column is 0/absent: dealerPrice (the product's base
+ *   price — fixed per product, tier-independent) so lines never bill ₹0.
  *
- * Owner rules:
- *   - Logged-out visitors see WHOLESALE (tier2) piece prices.
- *   - Logged-in buyers see their own slab's piece price.
- *   - TWO rates on every product:
- *       Delivery = SINGLE-PIECE pricing (the flat slab piece rate — no pack economics)
- *       Pickup   = PACK rate (packPrice when the admin set one, else piece × packQty × 0.94 —
- *                  the buyer saves DMK Mart the delivery, wholesale pack economics is the promise)
- *   - Delivery orders bill the flat piece rate; pickup orders use pack pricing.
- *   - No GST anywhere: DMK Mart does not charge or provide GST.
+ * Business slabs (Customer.tier → Product tier column):
+ *   tier1 = Distributor · tier2 = Wholesale · tier3 = Semi-Wholesale · tier4 = Retailer · tier5 = MRP (retail shelf)
+ * Logged-out visitors see WHOLESALE (tier2) piece prices (guests are gate-blocked anyway).
+ * No GST anywhere: DMK Mart does not charge or provide GST.
  */
 
 export const GUEST_TIER = "tier2"; // wholesale prices for logged-out visitors (owner rule)
@@ -49,10 +52,13 @@ export function locationPriceFor(locationPrices: string | null | undefined, city
   }
 }
 
-/** What the pricing engine actually READS. Tier columns are optional here: buyer
+/** What the pricing engine actually READS — ONLY the tier columns, the delivery
+ *  rate and the dealerPrice last-resort. Tier columns are optional here: buyer
  *  payloads (DProduct) ship slabs as undefined when 0/absent, and every lookup
  *  guards with `> 0` before use. TieredProduct (full server rows) satisfies it
- *  structurally, so both server routes and client UI call the same engine. */
+ *  structurally, so both server routes and client UI call the same engine.
+ *  NOTE: Product.locationPrices city overrides no longer touch billed prices —
+ *  the two owner rules above are the single source of truth. */
 export interface SlabInput {
   tier1?: number;
   tier2?: number;
@@ -61,13 +67,10 @@ export interface SlabInput {
   /** retail-shelf (MRP) slab — synced from the ERP tier5Mrp column */
   tier5?: number;
   dealerPrice: number;
-  /** admin-set per-piece delivery rate (slab-independent); a city override wins */
+  /** admin-set per-piece delivery rate — the FIXED delivery price, same for every buyer */
   deliveryRate?: number;
-  packPrice?: number;
   packQty?: number;
   piecesPerBox?: number;
-  /** buyer-city override resolved server-side (products/orders APIs) — wins over every slab */
-  locPrice?: LocationPrice;
 }
 
 export interface TieredProduct extends SlabInput {
@@ -77,20 +80,22 @@ export interface TieredProduct extends SlabInput {
   tier4: number;
 }
 
-/** per-piece price for a slab; a buyer-city override (locPrice) wins over every slab */
+/** the buyer's tier column value (0 when that column is empty / tier unknown) */
+function tierColumnOf(p: SlabInput, tier: string): number {
+  if (tier === "tier1") return p.tier1 ?? 0;
+  if (tier === "tier2") return p.tier2 ?? 0;
+  if (tier === "tier3") return p.tier3 ?? 0;
+  if (tier === "tier4") return p.tier4 ?? 0;
+  if (tier === "tier5") return Number(p.tier5 ?? 0);
+  return 0;
+}
+
+/** PICKUP piece price — the buyer's OWN tier column, WHOLE RUPEES (owner rule:
+ *  tier1 account → tier1 price, tier2 → tier2 … tier5 → tier5). dealerPrice is
+ *  the last-resort when the tier column is absent, so lines never bill ₹0. */
 export function piecePriceOf(p: SlabInput, tier: string): number {
-  if (p.locPrice?.dealerPrice && p.locPrice.dealerPrice > 0) return p.locPrice.dealerPrice;
-  const t1 = p.tier1 ?? 0;
-  const t2 = p.tier2 ?? 0;
-  const t3 = p.tier3 ?? 0;
-  const t4 = p.tier4 ?? 0;
-  if (tier === "tier1" && t1 > 0) return t1;
-  if (tier === "tier2" && t2 > 0) return t2;
-  if (tier === "tier3" && t3 > 0) return t3;
-  if (tier === "tier4" && t4 > 0) return t4;
-  const t5 = Number(p.tier5 ?? 0);
-  if (tier === "tier5" && t5 > 0) return t5;
-  return p.dealerPrice || t4 || 0;
+  const t = tierColumnOf(p, tier);
+  return Math.round(t > 0 ? t : p.dealerPrice || 0);
 }
 
 export const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -103,40 +108,29 @@ export function piecesForUnit(unitType: string, packQty = 1, piecesPerBox = 0): 
 }
 
 /**
- * PICKUP rate — PACK pricing (wholesale economics; the buyer collects from the warehouse):
- *   SINGLE → per-piece pack rate: packPrice ÷ packQty when admin set one, else piece × 0.94
- *   PACK   → packPrice when admin set one, else piece × packQty × 0.94
- *   BULK   → piece × casePieces × 0.88 (legacy rows only — bulk cases are no longer offered)
+ * PICKUP rate — the buyer's tier piece price × pieces in the chosen unit (owner
+ * rule, NOTHING else): SINGLE → tier price · PACK → tier price × packQty ·
+ * BULK → tier price × casePieces. Pure quantity math — no discounts, no packPrice.
  */
 export function pickupUnitPrice(p: SlabInput, tier: string, unitType: string): number {
   const piece = piecePriceOf(p, tier);
-  if (unitType === "SINGLE") {
-    if (p.packPrice && p.packPrice > 0 && (p.packQty || 0) > 0) return round2(p.packPrice / Math.max(1, p.packQty || 1));
-    return round2(piece * 0.94);
-  }
-  if (unitType === "PACK") {
-    if (p.packPrice && p.packPrice > 0) return round2(p.packPrice);
-    return round2(piece * Math.max(1, p.packQty || 1) * 0.94);
-  }
-  const casePieces = piecesForUnit("BULK", p.packQty, p.piecesPerBox);
-  return round2(piece * casePieces * 0.88);
+  if (unitType === "SINGLE") return piece;
+  if (unitType === "PACK") return piece * Math.max(1, p.packQty || 1);
+  return piece * piecesForUnit("BULK", p.packQty, p.piecesPerBox);
 }
 
 /**
- * DELIVERY rate — SINGLE-PIECE pricing (flat slab piece rate, no pack economics):
- *   a city delivery-rate override (locPrice.deliveryRate) wins when set, else the
- *   admin-set Product.deliveryRate, else the slab piece price.
- *   SINGLE → per-piece delivery rate
- *   PACK   → rate × packQty
- *   BULK   → rate × casePieces (legacy rows only — bulk cases are no longer offered)
+ * DELIVERY rate — the product's FIXED delivery-rate column (owner rule), WHOLE
+ * RUPEES. The tier argument is deliberately ignored: delivery pricing NEVER
+ * changes when a customer's tier changes. dealerPrice is the last-resort when
+ * the admin has not set a delivery rate yet (fixed per product, tier-independent).
+ *   SINGLE → delivery rate · PACK → rate × packQty · BULK → rate × casePieces
  */
-export function deliveryUnitPrice(p: SlabInput, tier: string, unitType: string): number {
-  const cityRate = p.locPrice?.deliveryRate;
-  const base = cityRate && cityRate > 0 ? cityRate : p.deliveryRate && p.deliveryRate > 0 ? p.deliveryRate : piecePriceOf(p, tier);
-  if (unitType === "SINGLE") return round2(base);
-  if (unitType === "PACK") return round2(base * Math.max(1, p.packQty || 1));
-  const casePieces = piecesForUnit("BULK", p.packQty, p.piecesPerBox);
-  return round2(base * casePieces);
+export function deliveryUnitPrice(p: SlabInput, _tier: string, unitType: string): number {
+  const rate = p.deliveryRate && p.deliveryRate > 0 ? Math.round(p.deliveryRate) : Math.round(p.dealerPrice || 0);
+  if (unitType === "SINGLE") return rate;
+  if (unitType === "PACK") return rate * Math.max(1, p.packQty || 1);
+  return rate * piecesForUnit("BULK", p.packQty, p.piecesPerBox);
 }
 
 /** unit price for a line under a fulfillment mode */
