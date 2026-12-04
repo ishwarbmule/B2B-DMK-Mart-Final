@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { customerFromReq } from "@/lib/customer-auth";
-import { rankWarehouses } from "@/lib/geo";
+import { rankWarehouses, warehouseForNearbyCities } from "@/lib/geo";
 import { GUEST_TIER, locationPriceFor } from "@/lib/pricing";
 import { beltOfLocation, servingWarehouseFor } from "@/lib/maharashtra";
 
@@ -88,23 +88,25 @@ export async function GET(req: NextRequest) {
         const whs = await db.warehouse.findMany({
           where: { active: true },
           orderBy: [{ isDefault: "desc" }, { sortOrder: "asc" }],
-          select: { id: true, name: true, city: true, isDefault: true, sortOrder: true },
+          select: { id: true, name: true, city: true, isDefault: true, sortOrder: true, nearbyCities: true },
         });
         // WAREHOUSE-SCOPED BROWSING: the buyer picks their godown right after
         // login (the /choose-warehouse gate) and sees ONLY that godown's
         // products — scoped with ANY qty, because finalize plants zero-qty
         // coverage rows for the whole firm catalog (stocked or still being
         // built). No URL escape can bypass the cookie. Legacy fallback when no
-        // cookie: the buyer's city belt decides the godown.
+        // cookie: the ADMIN-CONFIGURED nearby cities decide first, then the
+        // hardcoded belt, then the plain city/pincode score.
         const chosenId = req.cookies.get("dmk_wh")?.value || req.headers.get("x-warehouse-id") || "";
         const chosen = chosenId ? whs.find((w) => w.id === chosenId) : undefined;
         if (chosen) {
           scopedWarehouseId = chosen.id;
           buyerWarehouseName = chosen.name;
         } else {
+          const nearby = warehouseForNearbyCities(whs, cust.city);
           const belt = beltOfLocation(cust.city);
           const beltWh = belt ? servingWarehouseFor(whs, belt) : undefined;
-          const nearest = beltWh ?? ((cust.city || cust.pincode) ? rankWarehouses(whs, cust.city, cust.pincode)[0] : undefined);
+          const nearest = nearby ?? beltWh ?? ((cust.city || cust.pincode) ? rankWarehouses(whs, cust.city, cust.pincode)[0] : undefined);
           if (nearest) {
             scopedWarehouseId = nearest.id;
             buyerWarehouseName = nearest.name;
@@ -177,6 +179,9 @@ export async function GET(req: NextRequest) {
     id: p.id, sku: p.sku, slug: p.slug, name: p.name,
     dealerPrice: p.dealerPrice, basePrice: p.basePrice, mrp: p.mrp,
     tier1: p.tier1, tier2: p.tier2, tier3: p.tier3, tier4: p.tier4, tier5: p.tier5,
+    // admin-set per-piece delivery rate — the DELIVERY rate billed on delivery
+    // orders (city override wins when present). Same for every buyer.
+    deliveryRate: p.deliveryRate,
     ...(buyerCity ? { locPrice: locationPriceFor(p.locationPrices, buyerCity) } : {}),
     packPrice: p.packPrice, packQty: p.packQty, piecesPerBox: p.piecesPerBox, unit: p.unit,
     barcode: p.barcode, gst: p.gst, image: p.image,

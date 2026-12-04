@@ -156,9 +156,12 @@ export interface DProduct {
   tier3?: number;
   tier4?: number;
   tier5?: number;
+  /** admin-set per-piece delivery rate — the DELIVERY rate billed on delivery
+   *  orders, same for every customer (a city override wins when present) */
+  deliveryRate?: number;
   // Location pricing: the logged-in buyer's city override, resolved server-side
   // from Product.locationPrices — wins over every slab (lib/pricing.ts piecePriceOf).
-  locPrice?: { dealerPrice?: number; mrp?: number };
+  locPrice?: { dealerPrice?: number; mrp?: number; deliveryRate?: number };
   packPrice?: number;
   packQty: number;
   piecesPerBox?: number;

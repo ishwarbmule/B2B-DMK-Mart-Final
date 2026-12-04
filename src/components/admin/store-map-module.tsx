@@ -4,15 +4,16 @@
  * StoreMapModule — main admin panel "Store Map" section (realtime).
  *
  * Every customer who dropped their store pin at signup (or whom the admin pins
- * later) shows as a marker here. Data refreshes automatically every 20 seconds
- * (poll — the honest "realtime" for a serverless deployment), with a LIVE chip
- * showing the last refresh. Admins can drop/fix a pin for any customer that is
- * missing one without leaving the section.
+ * later) shows as a marker here, and the WAREHOUSES too — switch the Customers
+ * / Warehouses toggle to pin each godown (click the map, search, or paste a
+ * Google Maps link) and fix wrong pins. Data refreshes automatically every 20
+ * seconds (poll — the honest "realtime" for a serverless deployment), with a
+ * LIVE chip showing the last refresh.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "leaflet/dist/leaflet.css";
 import type * as LType from "leaflet";
-import { Loader2, MapPin, RefreshCw, Search, Store, X } from "lucide-react";
+import { Loader2, MapPin, RefreshCw, Search, Store, Warehouse, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, ModuleHeader } from "./ui-bits";
 import { formatINR } from "@/lib/store";
@@ -27,6 +28,12 @@ interface MarkerRow {
   createdAt: string;
 }
 interface Stats { total: number; pinned: number; unpinned: number; approved: number; pending: number }
+interface WhMarker {
+  id: string; name: string; code: string; city: string; address: string;
+  lat: number | null; lng: number | null; geoSource: string; pinned: boolean;
+}
+
+type ViewMode = "customers" | "warehouses";
 
 const POLL_MS = 20_000;
 const HOME_CENTER: [number, number] = [19.6231, 74.6633]; // Shrirampur, MH
@@ -53,6 +60,8 @@ const STATUS_COLOR: Record<string, string> = { APPROVED: "#16a34a", PENDING: "#f
 export function StoreMapModule({ token }: { token: string }) {
   const call = useMemo(() => api(token), [token]);
   const [rows, setRows] = useState<MarkerRow[]>([]);
+  const [whs, setWhs] = useState<WhMarker[]>([]);
+  const [viewMode, setViewMode] = useState<ViewMode>("customers");
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(true);
   const [live, setLive] = useState(true);
@@ -60,6 +69,7 @@ export function StoreMapModule({ token }: { token: string }) {
   const [statusFilter, setStatusFilter] = useState<"ALL" | "APPROVED" | "PENDING" | "SUSPENDED">("ALL");
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<MarkerRow | null>(null);
+  const [editingWh, setEditingWh] = useState<WhMarker | null>(null);
   const [pendingLoc, setPendingLoc] = useState<PickedLocation | null>(null);
   const [saving, setSaving] = useState(false);
   const [mapReady, setMapReady] = useState(false);
@@ -71,6 +81,8 @@ export function StoreMapModule({ token }: { token: string }) {
   const markerById = useRef<Map<string, LType.Marker>>(new Map());
   const rowsRef = useRef<MarkerRow[]>([]);
   rowsRef.current = rows;
+  const whsRef = useRef<WhMarker[]>([]);
+  whsRef.current = whs;
   // poll-safe view: remember what the admin is looking at so the 20s realtime
   // refresh never yanks the map (no re-fit, no marker churn, popup stays open)
   const selectedIdRef = useRef<string | null>(null);
@@ -83,6 +95,7 @@ export function StoreMapModule({ token }: { token: string }) {
     try {
       const d = await call("/api/admin/customers/locations");
       setRows(d.rows || []);
+      setWhs(d.warehouses || []);
       setStats(d.stats || null);
       setSecsAgo(0);
     } catch (e) {
@@ -122,16 +135,27 @@ export function StoreMapModule({ token }: { token: string }) {
       map.on("popupopen", (e: LType.PopupEvent) => {
         const root = e.popup.getElement();
         const custId = root?.querySelector<HTMLElement>("[data-cust-id]")?.dataset.custId;
-        if (!custId) return;
-        selectedIdRef.current = custId;
-        root?.querySelector<HTMLElement>("[data-act='edit']")?.addEventListener("click", () => {
-          const row = rowsRef.current.find((r) => r.id === custId);
-          if (row) openEdit(row);
-        });
-        root?.querySelector<HTMLElement>("[data-act='wa']")?.addEventListener("click", () => {
-          const row = rowsRef.current.find((r) => r.id === custId);
-          if (row) window.open(`https://wa.me/91${row.phone}`, "_blank");
-        });
+        if (custId) {
+          selectedIdRef.current = custId;
+          root?.querySelector<HTMLElement>("[data-act='edit']")?.addEventListener("click", () => {
+            const row = rowsRef.current.find((r) => r.id === custId);
+            if (row) openEdit(row);
+          });
+          root?.querySelector<HTMLElement>("[data-act='wa']")?.addEventListener("click", () => {
+            const row = rowsRef.current.find((r) => r.id === custId);
+            if (row) window.open(`https://wa.me/91${row.phone}`, "_blank");
+          });
+          return;
+        }
+        // warehouse popup — move-pin button
+        const whId = root?.querySelector<HTMLElement>("[data-wh-id]")?.dataset.whId;
+        if (whId) {
+          selectedIdRef.current = whId;
+          root?.querySelector<HTMLElement>("[data-act='wh-edit']")?.addEventListener("click", () => {
+            const row = whsRef.current.find((r) => r.id === whId);
+            if (row) openEditWh(row);
+          });
+        }
       });
     })();
     return () => { cancelled = true; mapRef.current?.remove(); mapRef.current = null; };
@@ -164,6 +188,19 @@ export function StoreMapModule({ token }: { token: string }) {
       </div>
     </div>`;
 
+  /** godown popup — pin status + move-pin + Google Maps directions */
+  const whPopupHtml = (w: WhMarker) => `
+    <div data-wh-id="${w.id}" style="font-family:inherit;min-width:230px">
+      <div style="font-weight:900;font-size:13.5px;margin-bottom:2px">${escapeHtml(w.name)}</div>
+      <div style="font-size:11px;color:#555;margin-bottom:4px">${escapeHtml([w.code, w.city].filter(Boolean).join(" · ") || "godown")}</div>
+      <div style="font-size:11px;color:#555;margin-bottom:6px">${w.lat != null && w.lng != null ? `${w.lat.toFixed(5)}, ${w.lng.toFixed(5)}` : "No pin yet — drop one"}</div>
+      <div style="font-size:9.5px;color:#999;margin-bottom:8px">Pin source: ${escapeHtml(w.geoSource || "—")}${w.pinned ? " · serves customers by nearby-city match" : ""}</div>
+      <div style="display:flex;gap:6px">
+        <button data-act="wh-edit" style="flex:1;font-size:11px;font-weight:800;padding:5px 8px;border-radius:8px;background:#111;color:#facc15;border:0;cursor:pointer">📍 ${w.pinned ? "Move pin" : "Set pin"}</button>
+        ${w.pinned ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${w.lat},${w.lng}" target="_blank" rel="noopener" style="flex:1;text-align:center;font-size:11px;font-weight:800;padding:5px 8px;border-radius:8px;background:#2563eb;color:#fff;text-decoration:none">Directions</a>` : ""}
+      </div>
+    </div>`;
+
   // hover tooltip — quick-glance identity before committing to a full popup
   const tooltipHtml = (r: MarkerRow) => `
     <div style="font-family:inherit;white-space:nowrap">
@@ -180,6 +217,27 @@ export function StoreMapModule({ token }: { token: string }) {
     const map = mapRef.current;
     const layer = layerRef.current;
     if (!L || !map || !layer || !mapReady) return;
+    if (viewMode === "warehouses") {
+      // godown markers — indigo pins, sig-guarded the same poll-safe way
+      const pts = whs.filter((w) => w.lat != null && w.lng != null);
+      const sig = `WH#${pts.map((w) => `${w.id}:${w.lat!.toFixed(5)},${w.lng!.toFixed(5)}`).join("|")}#${viewMode}`;
+      if (sig === sigRef.current) return;
+      sigRef.current = sig;
+      const prevSelected = selectedIdRef.current;
+      layer.clearLayers();
+      markerById.current.clear();
+      for (const w of whs) {
+        if (w.lat == null || w.lng == null) continue;
+        const m = L.marker([w.lat, w.lng], { icon: pinIcon(L, "#7c3aed") }).addTo(layer);
+        m.bindTooltip(`<div style="font-family:inherit;white-space:nowrap"><span style="font-weight:800;font-size:11px">WAREHOUSE · ${escapeHtml(w.name)}</span><span style="font-size:10px;color:#666"> · ${escapeHtml(w.city || "—")}</span></div>`, { direction: "top", offset: [0, -42], opacity: 0.95 });
+        m.bindPopup(whPopupHtml(w), { maxWidth: 280 });
+        markerById.current.set(w.id, m);
+      }
+      const coords = pts.map((w) => [w.lat!, w.lng!] as [number, number]);
+      if (coords.length) map.fitBounds(L.latLngBounds(coords).pad(0.35), { maxZoom: 13 });
+      if (prevSelected) markerById.current.get(prevSelected)?.openPopup();
+      return;
+    }
     const filtered = filteredRows();
     const pts = filtered.filter((r) => r.lat != null && r.lng != null);
     const sig =
@@ -207,7 +265,7 @@ export function StoreMapModule({ token }: { token: string }) {
     }
     if (prevSelected) markerById.current.get(prevSelected)?.openPopup();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows, statusFilter, query, mapReady]);
+  }, [rows, whs, viewMode, statusFilter, query, mapReady]);
 
 
   const focusCustomer = (r: MarkerRow) => {
@@ -255,17 +313,58 @@ export function StoreMapModule({ token }: { token: string }) {
     }
   };
 
+  // ── warehouse pins (Warehouses toggle) ──
+  const openEditWh = (w: WhMarker) => {
+    setEditingWh(w);
+    setPendingLoc(w.lat != null && w.lng != null ? { lat: w.lat, lng: w.lng, source: "MAP" } : null);
+  };
+
+  const saveWhPin = async () => {
+    if (!editingWh || !pendingLoc) return;
+    setSaving(true);
+    try {
+      await call(`/api/admin/warehouses/${editingWh.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ lat: pendingLoc.lat, lng: pendingLoc.lng, geoSource: "ADMIN" }),
+      });
+      toast.success(`Godown pin saved for ${editingWh.name}`);
+      setEditingWh(null);
+      setPendingLoc(null);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save location");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const clearWhPin = async (w: WhMarker) => {
+    try {
+      await call(`/api/admin/warehouses/${w.id}`, { method: "PATCH", body: JSON.stringify({ lat: null, lng: null, geoSource: "" }) });
+      toast.success("Godown pin removed");
+      setEditingWh(null);
+      setPendingLoc(null);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not remove pin");
+    }
+  };
+
   const pinnedList = filteredRows().filter((r) => r.lat != null);
   const unpinnedList = filteredRows().filter((r) => r.lat == null);
 
 
   return (
     <div>
-      <ModuleHeader title="Store Map" sub="Every customer store on one live map — pins captured at signup, refreshed in realtime">
+      <ModuleHeader title="Store Map" sub="Every customer store and every godown on one live map — pins captured at signup, warehouses pinned here; refreshed in realtime">
         <span className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold ${live ? "bg-emerald-50 text-emerald-700" : "bg-gray-100 text-gray-500"}`}>
           <span className={`h-1.5 w-1.5 rounded-full ${live ? "animate-pulse bg-emerald-500" : "bg-gray-400"}`} />
           {live ? `LIVE · ${secsAgo}s ago` : "PAUSED"}
         </span>
+        <div className="flex overflow-hidden rounded-lg border">
+          <button onClick={() => setViewMode("customers")} className={`px-3 py-1.5 text-[11px] font-bold ${viewMode === "customers" ? "bg-black text-yellow-400" : "bg-white text-gray-600 hover:bg-gray-50"}`}>Customers</button>
+          <button onClick={() => setViewMode("warehouses")} className={`px-3 py-1.5 text-[11px] font-bold ${viewMode === "warehouses" ? "bg-black text-yellow-400" : "bg-white text-gray-600 hover:bg-gray-50"}`}>Warehouses</button>
+        </div>
         <button onClick={() => setLive((v) => !v)} className="rounded-lg border bg-white px-2.5 py-1.5 text-[11px] font-bold text-gray-700 hover:bg-gray-50">
           {live ? "Pause" : "Resume"}
         </button>
@@ -318,48 +417,75 @@ export function StoreMapModule({ token }: { token: string }) {
           {/* map is always mounted — tiles render the instant the section opens;
               pins paint as soon as the first realtime fetch lands */}
           <div className="relative">
-            <div ref={holder} id="storemap-map" style={{ height: 480 }} className="w-full" role="application" aria-label="Customer store map" />
+            <div ref={holder} id="storemap-map" style={{ height: 480 }} className="w-full" role="application" aria-label="Customer store and warehouse map" />
             {loading && (
               <div className="absolute inset-0 z-[900] flex items-center justify-center gap-2 bg-white/75 text-xs font-bold text-gray-500">
-                <Loader2 className="h-5 w-5 animate-spin" /> Loading store pins…
+                <Loader2 className="h-5 w-5 animate-spin" /> Loading map pins…
               </div>
             )}
           </div>
           <div className="flex items-center justify-between border-t bg-gray-50 px-3 py-2">
             <p className="text-[10.5px] font-semibold text-gray-500">
-              🟢 Approved · 🟠 Pending · 🔴 Suspended — {pinnedList.length} stores on map
+              {viewMode === "customers"
+                ? <>🟢 Approved · 🟠 Pending · 🔴 Suspended — {pinnedList.length} stores on map</>
+                : <>🟣 Warehouse godowns — {whs.filter((w) => w.pinned).length}/{whs.length} pinned · click a pin → Set/Move pin</>}
             </p>
-            <p className="text-[10px] text-gray-400">Hover a pin for a quick look — click for full store details</p>
+            <p className="text-[10px] text-gray-400">Hover a pin for a quick look — click for full details</p>
           </div>
         </div>
 
         <div id="storemap-list" className="max-h-[520px] overflow-y-auto rounded-xl border bg-white">
-          <p className="sticky top-0 z-10 border-b bg-white px-3 py-2 text-[10px] font-medium text-gray-400">
-            Stores ({filteredRows().length})
-          </p>
-          {filteredRows().map((r) => (
-            <button
-              key={r.id}
-              onClick={() => focusCustomer(r)}
-              className={`flex w-full items-center gap-2.5 border-b px-3 py-2.5 text-left transition-colors hover:bg-yellow-50 ${r.lat == null ? "opacity-70" : ""}`}
-            >
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px]" style={{ background: `${STATUS_COLOR[r.status] || "#888"}22`, color: STATUS_COLOR[r.status] || "#555" }}>
-                {r.lat != null ? <MapPin className="h-3.5 w-3.5" /> : <Store className="h-3.5 w-3.5" />}
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-xs font-bold text-gray-900">{r.shopName || r.name}</span>
-                <span className="block truncate text-[10px] text-gray-400">{r.city || "—"} · {TYPE_SHORT[r.customerType] || r.customerType}{r.lat == null ? " · pin missing" : ""}</span>
-              </span>
-            </button>
-          ))}
-          {filteredRows().length === 0 && !loading && (
-            <p className="px-3 py-8 text-center text-xs text-gray-400">No customers match.</p>
+          {viewMode === "warehouses" ? (
+            <>
+              <p className="sticky top-0 z-10 border-b bg-white px-3 py-2 text-[10px] font-medium text-gray-400">
+                Warehouses ({whs.length}) — pin each godown on the map
+              </p>
+              {whs.map((w) => (
+                <button
+                  key={w.id}
+                  onClick={() => (w.lat != null && w.lng != null ? (mapRef.current?.setView([w.lat, w.lng], 15), markerById.current.get(w.id)?.openPopup()) : openEditWh(w))}
+                  className="flex w-full items-center gap-2.5 border-b px-3 py-2.5 text-left transition-colors hover:bg-yellow-50"
+                >
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-violet-100 text-violet-700">
+                    <Warehouse className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-bold text-gray-900">{w.name}</span>
+                    <span className="block truncate text-[10px] text-gray-400">{w.city || "—"} · {w.pinned ? `pinned ${w.lat?.toFixed(3)}, ${w.lng?.toFixed(3)}` : "pin missing"}</span>
+                  </span>
+                </button>
+              ))}
+            </>
+          ) : (
+            <>
+              <p className="sticky top-0 z-10 border-b bg-white px-3 py-2 text-[10px] font-medium text-gray-400">
+                Stores ({filteredRows().length})
+              </p>
+              {filteredRows().map((r) => (
+                <button
+                  key={r.id}
+                  onClick={() => focusCustomer(r)}
+                  className={`flex w-full items-center gap-2.5 border-b px-3 py-2.5 text-left transition-colors hover:bg-yellow-50 ${r.lat == null ? "opacity-70" : ""}`}
+                >
+                  <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[10px]" style={{ background: `${STATUS_COLOR[r.status] || "#888"}22`, color: STATUS_COLOR[r.status] || "#555" }}>
+                    {r.lat != null ? <MapPin className="h-3.5 w-3.5" /> : <Store className="h-3.5 w-3.5" />}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-bold text-gray-900">{r.shopName || r.name}</span>
+                    <span className="block truncate text-[10px] text-gray-400">{r.city || "—"} · {TYPE_SHORT[r.customerType] || r.customerType}{r.lat == null ? " · pin missing" : ""}</span>
+                  </span>
+                </button>
+              ))}
+              {filteredRows().length === 0 && !loading && (
+                <p className="px-3 py-8 text-center text-xs text-gray-400">No customers match.</p>
+              )}
+            </>
           )}
         </div>
       </div>
 
-      {/* waiting for pin */}
-      {unpinnedList.length > 0 && (
+      {/* waiting for pin — customers view only */}
+      {viewMode === "customers" && unpinnedList.length > 0 && (
         <div className="mt-4 rounded-xl border bg-white">
           <p className="border-b px-3 py-2.5 text-xs font-semibold text-gray-900">
             Waiting for store pin <span className="ml-1 rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-bold text-orange-600">{unpinnedList.length}</span>
@@ -380,7 +506,7 @@ export function StoreMapModule({ token }: { token: string }) {
         </div>
       )}
 
-      {/* set-location dialog */}
+      {/* set-location dialog — customers */}
       {editing && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => !saving && setEditing(null)}>
           <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
@@ -407,6 +533,44 @@ export function StoreMapModule({ token }: { token: string }) {
                 <button onClick={() => setEditing(null)} className="rounded-lg border px-4 py-2 text-xs font-bold text-gray-600 hover:bg-gray-50">Cancel</button>
                 <button
                   onClick={savePin}
+                  disabled={!pendingLoc || saving}
+                  className="flex items-center gap-1.5 rounded-lg bg-black px-4 py-2 text-xs font-semibold text-yellow-400 disabled:opacity-50"
+                >
+                  {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Save pin
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* set-location dialog — warehouses (same picker, saves to the godown row) */}
+      {editingWh && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => !saving && setEditingWh(null)}>
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-3 flex items-start justify-between">
+              <div>
+                <h3 className="flex items-center gap-1.5 text-sm font-semibold text-gray-900"><Warehouse className="h-4 w-4 text-violet-600" /> Godown pin — {editingWh.name}</h3>
+                <p className="text-[11px] text-gray-500">{[editingWh.code, editingWh.city].filter(Boolean).join(" · ") || "warehouse"} · click the map, search, or paste coordinates</p>
+              </div>
+              <button onClick={() => setEditingWh(null)} className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100" aria-label="Close"><X className="h-4 w-4" /></button>
+            </div>
+            <StoreLocationPicker
+              lat={pendingLoc?.lat ?? null}
+              lng={pendingLoc?.lng ?? null}
+              onChange={(loc) => setPendingLoc(loc)}
+              autoQuery={[editingWh.city, editingWh.address].filter(Boolean).join(" ")}
+              fitKey={1}
+              compact
+            />
+            <div className="mt-3 flex items-center justify-between gap-2">
+              {editingWh.pinned ? (
+                <button onClick={() => clearWhPin(editingWh)} className="rounded-lg border border-red-200 px-3 py-2 text-[11px] font-bold text-red-600 hover:bg-red-50">Remove pin</button>
+              ) : <span />}
+              <div className="flex gap-2">
+                <button onClick={() => setEditingWh(null)} className="rounded-lg border px-4 py-2 text-xs font-bold text-gray-600 hover:bg-gray-50">Cancel</button>
+                <button
+                  onClick={saveWhPin}
                   disabled={!pendingLoc || saving}
                   className="flex items-center gap-1.5 rounded-lg bg-black px-4 py-2 text-xs font-semibold text-yellow-400 disabled:opacity-50"
                 >

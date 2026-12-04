@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { customerFromReq, isHttpsReq } from "@/lib/customer-auth";
+import { autoWarehouseCookie } from "@/lib/warehouse-auto";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,7 @@ export async function POST(req: NextRequest) {
   if (!customerId) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   const customer = await db.customer.findUnique({
     where: { id: customerId },
-    select: { id: true, name: true, shopName: true, phone: true, status: true },
+    select: { id: true, name: true, shopName: true, phone: true, status: true, city: true },
   });
   if (!customer || customer.status !== "APPROVED") {
     return NextResponse.json({ error: "Account not approved" }, { status: 403 });
@@ -27,5 +28,9 @@ export async function POST(req: NextRequest) {
     httpOnly: true, sameSite: "lax", secure: isHttpsReq(req),
     path: "/", maxAge: 60 * 60 * 24 * 30,
   });
+  // self-heal a missing warehouse pick too: buyers who logged in before the
+  // auto-default existed (or whose cookie got evicted) get their admin-
+  // configured home godown back without seeing the chooser again
+  await autoWarehouseCookie(res, req, customer.city, req.cookies.get("dmk_wh")?.value);
   return res;
 }

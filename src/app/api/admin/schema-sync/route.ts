@@ -47,6 +47,26 @@ const STATEMENTS: Array<{ table: string; sql: string; column: string }> = [
     column: "warehouseId",
     sql: `ALTER TABLE "SalesPerson" ADD COLUMN IF NOT EXISTS "warehouseId" TEXT NOT NULL DEFAULT ''`,
   },
+  {
+    table: "Warehouse",
+    column: "lat",
+    sql: `ALTER TABLE "Warehouse" ADD COLUMN IF NOT EXISTS "lat" DOUBLE PRECISION`,
+  },
+  {
+    table: "Warehouse",
+    column: "lng",
+    sql: `ALTER TABLE "Warehouse" ADD COLUMN IF NOT EXISTS "lng" DOUBLE PRECISION`,
+  },
+  {
+    table: "Warehouse",
+    column: "geoSource",
+    sql: `ALTER TABLE "Warehouse" ADD COLUMN IF NOT EXISTS "geoSource" TEXT NOT NULL DEFAULT ''`,
+  },
+  {
+    table: "Warehouse",
+    column: "nearbyCities",
+    sql: `ALTER TABLE "Warehouse" ADD COLUMN IF NOT EXISTS "nearbyCities" TEXT NOT NULL DEFAULT '[]'`,
+  },
 ];
 
 export async function GET(req: NextRequest) {

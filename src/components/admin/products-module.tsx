@@ -635,6 +635,7 @@ export function ProductsModule({ token }: { token: string }) {
               <th className="px-2 py-2.5 text-right">Cost</th>
               <th className="px-2 py-2.5 text-right">Price</th>
               <th className="px-2 py-2.5 text-right">MRP</th>
+              <th className="px-2 py-2.5 text-right" title="Admin-set per-piece delivery rate — the DELIVERY rate billed on delivery orders for every customer (a city override wins when set). Pickup rate = the customer's own tier price with pack economics.">Delivery<br /><span className="text-[9px] font-normal text-gray-400">rate ₹/pc</span></th>
               <th className="px-2 py-2.5 text-center" title="Tier 1 Distributor · Tier 2 Wholesale · Tier 3 Semi-Wholesale · Tier 4 Retailer · Tier 5 Retail/MRP — the logged-in customer sees the price of their own tier (guests see Tier 2)">Tiers 1–5<br /><span className="text-[9px] font-normal text-gray-400">Dist · Whole · Semi · Retail · MRP</span></th>
               <th className="px-2 py-2.5 text-right">
                 {whFilter ? `${warehouses.find((w) => w.id === whFilter)?.name ?? "Godown"} qty` : "Stock"}
@@ -646,7 +647,7 @@ export function ProductsModule({ token }: { token: string }) {
             </tr>
           </thead>
           <tbody>
-            {loading && <tr><td colSpan={12} className="px-4 py-10 text-center text-gray-400">Loading products…</td></tr>}
+            {loading && <tr><td colSpan={13} className="px-4 py-10 text-center text-gray-400">Loading products…</td></tr>}
             {rows.map((r) => (
               <tr key={r.id} className={`border-t ${sel[r.id] ? "bg-yellow-50/50" : "hover:bg-gray-50/60"}`}>
                 <td className="px-2 py-2"><input type="checkbox" checked={!!sel[r.id]} onChange={(e) => setSel((s) => ({ ...s, [r.id]: e.target.checked }))} /></td>
@@ -669,6 +670,7 @@ export function ProductsModule({ token }: { token: string }) {
                 <td className="px-2 py-2 text-right text-gray-500">{formatINR(r.purchaseCost)}</td>
                 <td className="px-2 py-2 text-right font-bold">{formatINR(r.dealerPrice)}</td>
                 <td className="px-2 py-2 text-right text-gray-500">{formatINR(r.mrp)}</td>
+                <td className="px-2 py-2 text-right text-gray-600" title="Delivery rate ₹/piece — billed on delivery orders (city override wins when set)">{r.deliveryRate > 0 ? formatINR(r.deliveryRate) : <span className="text-gray-300">—</span>}</td>
                 <td className="px-2 py-2 text-center">
                   <span className="block whitespace-nowrap text-[10px] leading-4 text-gray-700" title="Tier 1 Distributor / Tier 2 Wholesale / Tier 3 Semi-Wholesale / Tier 4 Retailer / Tier 5 Retail (MRP)">
                     {[r.tier1, r.tier2, r.tier3, r.tier4, r.tier5].map((v, i) => (

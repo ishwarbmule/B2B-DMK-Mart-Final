@@ -10,6 +10,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAdmin, jsonError } from "@/lib/admin-auth";
+import { parseNearbyCities } from "@/lib/geo";
 
 export const dynamic = "force-dynamic";
 
@@ -73,6 +74,11 @@ export async function GET(req: NextRequest) {
       city: w.city,
       phone: w.phone,
       image: w.image,
+      // service-area + store-map pin fields (Warehouse module + Store Map)
+      lat: w.lat,
+      lng: w.lng,
+      geoSource: w.geoSource,
+      nearbyCities: parseNearbyCities(w.nearbyCities),
       isDefault: w.isDefault,
       active: w.active,
       sortOrder: w.sortOrder,
@@ -107,6 +113,14 @@ export async function POST(req: NextRequest) {
       isDefault: Boolean(body.isDefault),
       active: body.active === undefined ? true : Boolean(body.active),
       sortOrder: Math.max(0, Math.round(Number(body.sortOrder) || 0)),
+      // optional service-area + store-map pin at creation time (same PATCH semantics)
+      ...(Number.isFinite(Number(body.lat)) && Number.isFinite(Number(body.lng))
+        && !(Number(body.lat) === 0 && Number(body.lng) === 0)
+        ? { lat: Number(body.lat), lng: Number(body.lng), geoSource: "ADMIN" }
+        : {}),
+      ...(Array.isArray(body.nearbyCities)
+        ? { nearbyCities: JSON.stringify(body.nearbyCities.map((c: unknown) => String(c).trim()).filter(Boolean).slice(0, 400)) }
+        : {}),
     };
     const created = data.isDefault
       ? (await db.$transaction([

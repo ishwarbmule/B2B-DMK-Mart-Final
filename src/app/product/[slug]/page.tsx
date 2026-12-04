@@ -58,6 +58,9 @@ function toDProduct(p: NonNullable<Awaited<ReturnType<typeof getProduct>>>): DPr
     brand: p.brand, top: p.top, mid: p.mid, end: p.end,
     // extra fields consumed by detail page
     tier1: p.tier1, tier2: p.tier2, tier3: p.tier3, tier4: p.tier4, tier5: p.tier5,
+    // admin-set per-piece delivery rate — the DELIVERY pricing card shows the rate
+    // delivery orders actually bill (city overrides apply from the products API only)
+    deliveryRate: p.deliveryRate,
     hsn: p.hsn, gallery: p.gallery, description: p.description,
   } as DProduct & Record<string, unknown>;
 }

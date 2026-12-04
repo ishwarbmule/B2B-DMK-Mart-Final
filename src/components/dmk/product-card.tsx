@@ -9,7 +9,7 @@ import { useCartStore, formatINR, type CartItem, type UnitType, unitPriceFor, pi
 import { discountPct, type DProduct } from "@/lib/types";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { useCustomerSession, currentTier } from "@/lib/customer-client";
-import { piecePriceOf } from "@/lib/pricing";
+import { deliveryUnitPrice, piecePriceOf } from "@/lib/pricing";
 
 export function toCartItem(p: DProduct, unitType: UnitType = "SINGLE"): CartItem {
   // Task 15: cart lines carry the BUYER'S slab price (guests → wholesale tier2).
@@ -104,11 +104,14 @@ export function ProductCard({ p }: { p: DProduct }) {
   const unitType: UnitType = "SINGLE";
   const key = lineKey(p.id, unitType);
   const inCart = hydrated ? items.find((i) => lineKey(i.id, i.unitType) === key)?.qty ?? 0 : 0;
-  // Fulfilment rates — Pickup = pack rate (wholesale economics) · Delivery = single piece price
+  // Fulfilment rates — Pickup = pack rate from the BUYER'S OWN TIER (wholesale economics,
+  // tier1 account → tier1 price, tier2 → tier2 …) · Delivery = the admin-set per-piece
+  // delivery rate (same for every buyer; a city override wins when present).
   const tier = sessionTier || "tier2";
   const piece = piecePriceOf(p, tier);
   const dealActive = p.isDeal && !!p.dealPrice && p.dealPrice > 0;
   const priceShown = dealActive ? (p.dealPrice ?? piece) : piece;
+  const delRate = deliveryUnitPrice(p, tier, "SINGLE");
   const packPerPc = p.packPrice && p.packPrice > 0 && (p.packQty ?? 0) > 0
     ? Math.round((p.packPrice / (p.packQty ?? 1)) * 100) / 100
     : Math.round(priceShown * 0.94 * 100) / 100;
@@ -195,11 +198,11 @@ export function ProductCard({ p }: { p: DProduct }) {
               </span>
             </div>
             <div className="flex items-center justify-between gap-1.5 border-t border-gray-200 pt-1">
-              <span className="flex shrink-0 items-center gap-0.5 text-[9px] font-bold uppercase tracking-wide text-gray-500" title="Single piece price — delivered to your address">
+              <span className="flex shrink-0 items-center gap-0.5 text-[9px] font-bold uppercase tracking-wide text-gray-500" title="Admin-set delivery rate — delivered to your address (city override applies when present)">
                 <Truck className="h-2.5 w-2.5 shrink-0 text-gray-500" /> Delivery
               </span>
               <span className="truncate text-xs font-black tabular-nums text-gray-900 sm:text-sm">
-                {formatINR(priceShown)}
+                {formatINR(delRate)}
                 <span className="ml-px text-[10px] font-semibold text-gray-400">/pc</span>
               </span>
             </div>
