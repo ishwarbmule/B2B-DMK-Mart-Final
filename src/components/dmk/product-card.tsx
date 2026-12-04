@@ -106,15 +106,17 @@ export function ProductCard({ p }: { p: DProduct }) {
   const unitType: UnitType = "SINGLE";
   const key = lineKey(p.id, unitType);
   const inCart = hydrated ? items.find((i) => lineKey(i.id, i.unitType) === key)?.qty ?? 0 : 0;
-  // OWNER RULES — Pickup = the buyer's OWN tier price (tier1 account → tier1 price,
-  // tier2 → tier2 …; whole rupees, nothing else applied) · Delivery = the product's
-  // FIXED admin delivery-rate column (same for every buyer, never changes with tier).
+  // OWNER RULES — the BIG headline price is the product's FIXED DELIVERY rate (the
+  // admin delivery-rate column, same for every buyer). The two rows below stay as
+  // the owner set them: Pickup = the buyer's OWN tier price (tier1 account → tier1
+  // price, tier2 → tier2 …; whole rupees, nothing else applied) · Delivery = the
+  // same FIXED admin delivery-rate column (never changes with tier).
   const tier = sessionTier || "tier2";
   const piece = piecePriceOf(p, tier);
   const dealActive = p.isDeal && !!p.dealPrice && p.dealPrice > 0;
   const priceShown = dealActive ? (p.dealPrice ?? piece) : piece;
   const delRate = deliveryUnitPrice(p, tier, "SINGLE");
-  const disc = discountPct(p.locPrice?.mrp ?? p.mrp, priceShown);
+  const disc = discountPct(p.locPrice?.mrp ?? p.mrp, delRate);
   const href = p.slug ? `/product/${p.slug}` : "#";
 
   return (
@@ -179,10 +181,11 @@ export function ProductCard({ p }: { p: DProduct }) {
           )}
         </div>
         <div className="mt-auto pt-1">
+          {/* headline price = the product's FIXED delivery rate (owner rule) */}
           <div className="flex items-baseline gap-1.5">
-            <span className="text-lg font-extrabold tracking-tight text-gray-900 sm:text-xl">{formatINR(priceShown)}</span>
+            <span className="text-lg font-extrabold tracking-tight text-gray-900 sm:text-xl">{formatINR(delRate)}</span>
             <span className="text-[11px] font-semibold text-gray-400">/pc</span>
-            {(p.locPrice?.mrp ?? p.mrp) > priceShown && <span className="text-xs font-medium text-gray-400 line-through">{formatINR(p.locPrice?.mrp ?? p.mrp)}</span>}
+            {(p.locPrice?.mrp ?? p.mrp) > delRate && <span className="text-xs font-medium text-gray-400 line-through">{formatINR(p.locPrice?.mrp ?? p.mrp)}</span>}
           </div>
           {/* the two rates — label-left / price-right rows (receipt style): aligned edges
               on every device, prices never wrap mid-number or truncate, /pc never floats */}
@@ -248,11 +251,9 @@ export function ProductCard({ p }: { p: DProduct }) {
 /** compact row card used in horizontal rails */
 export function ProductCardMini({ p }: { p: DProduct }) {
   const addItem = useCartStore((s) => s.addItem);
-  const priceShown = (() => {
-    const piece = piecePriceOf(p, currentTier());
-    return p.isDeal && !!p.dealPrice && p.dealPrice > 0 ? p.dealPrice : piece;
-  })();
-  const disc = discountPct(p.locPrice?.mrp ?? p.mrp, priceShown);
+  // headline price = the product's FIXED delivery rate (owner rule — same as ProductCard)
+  const delRate = deliveryUnitPrice(p, currentTier(), "SINGLE");
+  const disc = discountPct(p.locPrice?.mrp ?? p.mrp, delRate);
   return (
     <div className="flex w-[240px] shrink-0 flex-col overflow-hidden rounded-xl border bg-white transition hover:shadow-md">
       <Link href={p.slug ? `/product/${p.slug}` : "#"} className="relative block aspect-square w-full overflow-hidden bg-gray-50">
@@ -272,8 +273,8 @@ export function ProductCardMini({ p }: { p: DProduct }) {
         </Link>
         <div className="mt-auto flex items-center justify-between pt-1.5">
           <div>
-            <span className="text-base font-extrabold text-gray-900">{formatINR(priceShown)}</span>
-            {(p.locPrice?.mrp ?? p.mrp) > priceShown && <span className="ml-1 text-[11px] text-gray-400 line-through">{formatINR(p.locPrice?.mrp ?? p.mrp)}</span>}
+            <span className="text-base font-extrabold text-gray-900">{formatINR(delRate)}</span>
+            {(p.locPrice?.mrp ?? p.mrp) > delRate && <span className="ml-1 text-[11px] text-gray-400 line-through">{formatINR(p.locPrice?.mrp ?? p.mrp)}</span>}
           </div>
           <button
             onClick={() => {
