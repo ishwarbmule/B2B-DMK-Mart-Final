@@ -132,6 +132,8 @@ export async function POST(req: NextRequest) {
       // OWNER RULES (lib/pricing.ts): PICKUP → the buyer's own tier column ·
       // DELIVERY → the product's FIXED delivery-rate column (never changes with tier)
       const unitPrice = unitPriceForLine(p, priceTier, it.unitType, fulfillment);
+      // FREE-GOODS GUARD — a line with no price anywhere must never be billed (₹0 order)
+      if (unitPrice <= 0) continue;
       lines.push({
         productId: p.id, sku: p.sku, name: p.name, image: p.image, unitType: it.unitType,
         packQty: ppu, qty: it.qty, pieces: it.qty * ppu, unitPrice, gst: p.gst, hsn: p.hsn,

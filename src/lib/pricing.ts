@@ -10,7 +10,8 @@
  *   Both rates are WHOLE RUPEES — the ERP tiers arrive with paise artifacts (49.34);
  *   the storefront never shows or bills paise.
  *   Data fallback ONLY when a column is 0/absent: dealerPrice (the product's base
- *   price — fixed per product, tier-independent) so lines never bill ₹0.
+ *   price — fixed per product, tier-independent), then as a FINAL resort the
+ *   buyer's own tier column, so lines never show or bill ₹0.
  *
  * Business slabs (Customer.tier → Product tier column):
  *   tier1 = Distributor · tier2 = Wholesale · tier3 = Semi-Wholesale · tier4 = Retailer · tier5 = MRP (retail shelf)
@@ -121,13 +122,16 @@ export function pickupUnitPrice(p: SlabInput, tier: string, unitType: string): n
 
 /**
  * DELIVERY rate — the product's FIXED delivery-rate column (owner rule), WHOLE
- * RUPEES. The tier argument is deliberately ignored: delivery pricing NEVER
- * changes when a customer's tier changes. dealerPrice is the last-resort when
- * the admin has not set a delivery rate yet (fixed per product, tier-independent).
- *   SINGLE → delivery rate · PACK → rate × packQty · BULK → rate × casePieces
+ * RUPEES. The tier argument only matters in the FINAL data fallback: the admin
+ * has set neither a delivery rate nor a dealerPrice, so the buyer's own tier
+ * column is the last resort — an unpriced product never bills/shows ₹0.
+ * Every product WITH a delivery rate (or dealerPrice) keeps the fixed,
+ * tier-independent rate.   SINGLE → rate · PACK → rate × packQty · BULK → rate × casePieces
  */
-export function deliveryUnitPrice(p: SlabInput, _tier: string, unitType: string): number {
-  const rate = p.deliveryRate && p.deliveryRate > 0 ? Math.round(p.deliveryRate) : Math.round(p.dealerPrice || 0);
+export function deliveryUnitPrice(p: SlabInput, tier: string, unitType: string): number {
+  const rate = p.deliveryRate && p.deliveryRate > 0 ? Math.round(p.deliveryRate)
+    : p.dealerPrice && p.dealerPrice > 0 ? Math.round(p.dealerPrice)
+    : piecePriceOf(p, tier);
   if (unitType === "SINGLE") return rate;
   if (unitType === "PACK") return rate * Math.max(1, p.packQty || 1);
   return rate * piecesForUnit("BULK", p.packQty, p.piecesPerBox);

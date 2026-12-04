@@ -167,6 +167,11 @@ export async function POST(req: NextRequest) {
           unitPrice = Math.round(unitPrice * (1 - megaOffer.discountValue / 100) * 100) / 100;
         }
       }
+      // FREE-GOODS GUARD — a line with no price anywhere (every tier column,
+      // dealerPrice and deliveryRate empty, no deal price) must never be billed.
+      // Buyers cannot reach these (lists + detail hide unpriced products); this
+      // keeps crafted API calls from creating ₹0 orders too.
+      if (unitPrice <= 0) continue;
       const total = Math.round(unitPrice * it.qty * 100) / 100;
       lines.push({
         productId: p.id, sku: p.sku, name: p.name, image: p.image, unitType: it.unitType,

@@ -69,10 +69,30 @@ export default async function ProductPage({ params }: { params: Promise<{ slug: 
   const { slug } = await params;
   const product = await getProduct(slug);
   if (!product || !product.active) notFound();
+  // UNPRICED PRODUCTS ARE NOT BUYABLE — a product with no price at all (every tier
+  // column, dealerPrice and deliveryRate empty) would show ₹0 and bill ₹0. ERP sync
+  // rows sometimes land before their prices; buyers get a 404 until a price exists
+  // (an active deal price still counts as a price). Admin keeps full visibility.
+  const unpriced =
+    !(product.deliveryRate > 0) && !(product.dealerPrice > 0) &&
+    !(product.isDeal && product.dealPrice > 0) &&
+    !(product.tier1 > 0) && !(product.tier2 > 0) && !(product.tier3 > 0) &&
+    !(product.tier4 > 0) && !(Number(product.tier5) > 0);
+  if (unpriced) notFound();
 
-  // RELATED PRODUCTS — same brand ONLY (requirement)
+  // RELATED PRODUCTS — same brand ONLY (requirement); unpriced rows are skipped so
+  // the related rail can never show a ₹0 card
   const relatedRaw = await db.product.findMany({
-    where: { brandId: product.brandId, active: true, id: { not: product.id } },
+    where: {
+      brandId: product.brandId, active: true, id: { not: product.id },
+      OR: [
+        { deliveryRate: { gt: 0 } },
+        { dealerPrice: { gt: 0 } },
+        { tier1: { gt: 0 } }, { tier2: { gt: 0 } }, { tier3: { gt: 0 } },
+        { tier4: { gt: 0 } }, { tier5: { gt: 0 } },
+        { isDeal: true, dealPrice: { gt: 0 } },
+      ],
+    },
     orderBy: [{ isFeatured: "desc" }, { rating: "desc" }],
     take: 12,
     include: { brand: { select: { name: true, slug: true, logo: true } } },

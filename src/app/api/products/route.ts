@@ -136,6 +136,23 @@ export async function GET(req: NextRequest) {
     where.AND = [...((where.AND as unknown[]) ?? []), seenPrice];
   }
 
+  // UNPRICED PRODUCTS NEVER REACH BUYERS — a product with NO price at all (every
+  // tier column, dealerPrice and deliveryRate empty) would show ₹0 on the cards
+  // and bill ₹0 at checkout. ERP sync rows sometimes land before their prices;
+  // buyers never see them (an active deal price still counts as a price).
+  // Admin keeps full visibility via all=1.
+  if (!includeInactive) {
+    where.AND = [...((where.AND as unknown[]) ?? []), {
+      OR: [
+        { deliveryRate: { gt: 0 } },
+        { dealerPrice: { gt: 0 } },
+        { tier1: { gt: 0 } }, { tier2: { gt: 0 } }, { tier3: { gt: 0 } },
+        { tier4: { gt: 0 } }, { tier5: { gt: 0 } },
+        { isDeal: true, dealPrice: { gt: 0 } },
+      ],
+    }];
+  }
+
   // BRAND-FIRST ORDER for the merchandised sections: with the default sort,
   // flag views stream company-by-company (every brand's products sit together,
   // never interleaved). Explicit user sorts still win.
