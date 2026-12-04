@@ -77,8 +77,8 @@ export function ProductDetail({ p, related }: { p: DProduct; related: DProduct[]
   const unitItem = toCartItem(p, "SINGLE");
   const up = unitPriceFor(unitItem, mode); // follows the selected pricing card
   const pickupRate = unitPriceFor(unitItem, "PICKUP");
-  // DELIVERY rate = the admin-set per-piece delivery rate (same for every buyer;
-  // a city override wins when present) — the rate delivery orders actually bill.
+  // DELIVERY rate = the product's FIXED admin delivery-rate column (same for every
+  // buyer, never changes with tier) — the rate delivery orders actually bill.
   const deliveryRate = deliveryUnitPrice(p, currentTier(), "SINGLE");
   const lineTotal = Math.round(up * qty * 100) / 100;
   const key = lineKey(p.id, "SINGLE");

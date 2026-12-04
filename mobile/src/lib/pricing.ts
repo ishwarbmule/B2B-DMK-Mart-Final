@@ -2,6 +2,10 @@
  * Client pricing engine — a direct port of the website's src/lib/pricing.ts
  * so the app shows the exact same prices as the website (server re-checks
  * every line at order time; the response `bill` is authoritative).
+ *
+ * OWNER RULES: PICKUP = the buyer's own tier column (tier1 → tier1 … tier5 →
+ * tier5), WHOLE RUPEES · DELIVERY = the product's FIXED delivery-rate column,
+ * same for every buyer, never changes with tier. Nothing else applies.
  */
 import type { ApiProduct } from "./api";
 
@@ -28,15 +32,21 @@ export const formatINR = (n: number) => {
   return "₹" + v.toLocaleString("en-IN", { maximumFractionDigits: 2 });
 };
 
-/** per-piece price for a slab; a buyer-city override (locPrice) wins over every slab */
+/** the buyer's tier column value (0 when that column is empty / tier unknown) */
+function tierColumnOf(p: TieredProduct, tier: string): number {
+  if (tier === "tier1") return p.tier1 ?? 0;
+  if (tier === "tier2") return p.tier2 ?? 0;
+  if (tier === "tier3") return p.tier3 ?? 0;
+  if (tier === "tier4") return p.tier4 ?? 0;
+  if (tier === "tier5") return Number(p.tier5 ?? 0);
+  return 0;
+}
+
+/** PICKUP piece price — the buyer's OWN tier column, WHOLE RUPEES (dealerPrice
+ *  last-resort when the tier column is absent, so lines never bill ₹0) */
 export function piecePriceOf(p: TieredProduct, tier: string): number {
-  if (p.locPrice?.dealerPrice && p.locPrice.dealerPrice > 0) return p.locPrice.dealerPrice;
-  if (tier === "tier1" && (p.tier1 ?? 0) > 0) return p.tier1 as number;
-  if (tier === "tier2" && (p.tier2 ?? 0) > 0) return p.tier2 as number;
-  if (tier === "tier3" && (p.tier3 ?? 0) > 0) return p.tier3 as number;
-  if (tier === "tier4" && (p.tier4 ?? 0) > 0) return p.tier4 as number;
-  if (tier === "tier5" && (p.tier5 ?? 0) > 0) return p.tier5 as number;
-  return p.dealerPrice || (p.tier4 ?? 0) || 0;
+  const t = tierColumnOf(p, tier);
+  return Math.round(t > 0 ? t : p.dealerPrice || 0);
 }
 
 /** pieces in one PACK / case unit */
@@ -46,29 +56,23 @@ export function piecesForUnit(unitType: string, packQty = 1, piecesPerBox = 0): 
   return Math.max(piecesPerBox || 0, (packQty || 1) * 4, 1);
 }
 
-/** PICKUP rate — PACK pricing (the buyer collects from the warehouse) */
+/** PICKUP rate — the buyer's tier piece price × pieces in the chosen unit.
+ *  Pure quantity math — no discounts, no packPrice (owner rule). */
 export function pickupUnitPrice(p: TieredProduct, tier: string, unitType: string): number {
   const piece = piecePriceOf(p, tier);
-  if (unitType === "SINGLE") {
-    if ((p.packPrice ?? 0) > 0 && (p.packQty ?? 0) > 0) return round2((p.packPrice as number) / Math.max(1, p.packQty || 1));
-    return round2(piece * 0.94);
-  }
-  if (unitType === "PACK") {
-    if ((p.packPrice ?? 0) > 0) return round2(p.packPrice as number);
-    return round2(piece * Math.max(1, p.packQty || 1) * 0.94);
-  }
-  const casePieces = piecesForUnit("BULK", p.packQty, p.piecesPerBox);
-  return round2(piece * casePieces * 0.88);
+  if (unitType === "SINGLE") return piece;
+  if (unitType === "PACK") return piece * Math.max(1, p.packQty || 1);
+  return piece * piecesForUnit("BULK", p.packQty, p.piecesPerBox);
 }
 
-/** DELIVERY rate — SINGLE-PIECE pricing (flat slab piece rate) */
-export function deliveryUnitPrice(p: TieredProduct, tier: string, unitType: string): number {
-  const cityRate = p.locPrice?.deliveryRate;
-  const base = cityRate && cityRate > 0 ? cityRate : (p.deliveryRate ?? 0) > 0 ? (p.deliveryRate as number) : piecePriceOf(p, tier);
-  if (unitType === "SINGLE") return round2(base);
-  if (unitType === "PACK") return round2(base * Math.max(1, p.packQty || 1));
-  const casePieces = piecesForUnit("BULK", p.packQty, p.piecesPerBox);
-  return round2(base * casePieces);
+/** DELIVERY rate — the product's FIXED delivery-rate column, WHOLE RUPEES.
+ *  The tier argument is deliberately ignored: delivery pricing never changes
+ *  when a customer's tier changes (owner rule). */
+export function deliveryUnitPrice(p: TieredProduct, _tier: string, unitType: string): number {
+  const rate = (p.deliveryRate ?? 0) > 0 ? Math.round(p.deliveryRate as number) : Math.round(p.dealerPrice || 0);
+  if (unitType === "SINGLE") return rate;
+  if (unitType === "PACK") return rate * Math.max(1, p.packQty || 1);
+  return rate * piecesForUnit("BULK", p.packQty, p.piecesPerBox);
 }
 
 export function unitPriceForLine(p: TieredProduct, tier: string, unitType: string, fulfillment: Fulfillment): number {

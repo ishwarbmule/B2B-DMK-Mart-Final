@@ -22,7 +22,7 @@ import { db } from "@/lib/db";
 import { requireAdmin, jsonError } from "@/lib/admin-auth";
 import { requireStaff, staffIdentity } from "@/lib/staff-auth";
 import { notifyCustomer } from "@/lib/whatsapp";
-import { locationPriceFor, piecePriceOf } from "@/lib/pricing";
+import { unitPriceForLine } from "@/lib/pricing";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -503,17 +503,18 @@ export async function POST(req: NextRequest) {
       const replacement = await db.product.findUnique({ where: { id: String(body.newProductId || "") } });
       if (!replacement) return jsonError("Replacement product not found", 404);
 
-      // price the replacement for THIS buyer: order's slab tier + city override
-      const loc = locationPriceFor(replacement.locationPrices, order.city);
+      // price the replacement for THIS buyer with the SAME OWNER RULES as checkout:
+      // PICKUP → the buyer's tier column · DELIVERY → the product's fixed delivery rate
       const tier = order.priceTier || "tier2";
-      const unitPrice = Math.max(0, piecePriceOf(
+      const unitPrice = Math.max(0, unitPriceForLine(
         {
           tier1: replacement.tier1, tier2: replacement.tier2, tier3: replacement.tier3,
           tier4: replacement.tier4, tier5: replacement.tier5, dealerPrice: replacement.dealerPrice,
-          packPrice: replacement.packPrice ?? 0, packQty: replacement.packQty, piecesPerBox: replacement.piecesPerBox,
-          locPrice: loc,
+          deliveryRate: replacement.deliveryRate, packQty: replacement.packQty, piecesPerBox: replacement.piecesPerBox,
         },
         tier,
+        line.unitType,
+        order.fulfillment === "PICKUP" ? "PICKUP" : "DELIVERY",
       ));
       const qty = Number(body.qty) > 0 ? Number(body.qty) : line.qty;
       const newPieces = round2(qty * line.packQty);
