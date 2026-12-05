@@ -13,6 +13,11 @@ export const dynamic = "force-dynamic";
 
 const STATEMENTS: Array<{ table: string; sql: string; column: string }> = [
   {
+    table: "Customer",
+    column: "visibleBrands",
+    sql: `ALTER TABLE "Customer" ADD COLUMN IF NOT EXISTS "visibleBrands" TEXT NOT NULL DEFAULT '[]'`,
+  },
+  {
     table: "Warehouse",
     column: "image",
     sql: `ALTER TABLE "Warehouse" ADD COLUMN IF NOT EXISTS "image" TEXT NOT NULL DEFAULT ''`,
@@ -69,6 +74,31 @@ const STATEMENTS: Array<{ table: string; sql: string; column: string }> = [
   },
 ];
 
+/** Whole-table DDL — Prisma models the prod DB may still lack. Idempotent
+ *  (CREATE TABLE IF NOT EXISTS / CREATE INDEX IF NOT EXISTS); column layout
+ *  mirrors prisma/schema.prisma. */
+const TABLE_STATEMENTS: Array<{ table: string; sql: string }> = [
+  {
+    table: "CustomerProductPrice",
+    sql: `CREATE TABLE IF NOT EXISTS "CustomerProductPrice" (
+  "id" TEXT NOT NULL PRIMARY KEY,
+  "customerId" TEXT NOT NULL,
+  "productId" TEXT NOT NULL,
+  "pickupPrice" DOUBLE PRECISION,
+  "deliveryPrice" DOUBLE PRECISION,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
+)`,
+  },
+  {
+    table: "CustomerProductPrice_unique",
+    sql: `CREATE UNIQUE INDEX IF NOT EXISTS "CustomerProductPrice_customerId_productId_key" ON "CustomerProductPrice"("customerId", "productId")`,
+  },
+  {
+    table: "CustomerProductPrice_customerId_idx",
+    sql: `CREATE INDEX IF NOT EXISTS "CustomerProductPrice_customerId_idx" ON "CustomerProductPrice"("customerId")`,
+  },
+];
+
 export async function GET(req: NextRequest) {
   const unauthorized = requireAdmin(req);
   if (unauthorized) return unauthorized;
@@ -80,7 +110,15 @@ export async function GET(req: NextRequest) {
     );
     results.push({ table: s.table, column: s.column, exists: Boolean(rows[0]?.exists) });
   }
-  return NextResponse.json({ ok: true, columns: results });
+  const tables: Array<{ table: string; exists: boolean }> = [];
+  for (const t of TABLE_STATEMENTS) {
+    const rows = await db.$queryRawUnsafe<Array<{ exists: boolean }>>(
+      `SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = $1) AS "exists"`,
+      t.table.replace(/_(unique|idx)$/, ""),
+    );
+    tables.push({ table: t.table, exists: Boolean(rows[0]?.exists) });
+  }
+  return NextResponse.json({ ok: true, columns: results, tables });
 }
 
 export async function POST(req: NextRequest) {
@@ -100,6 +138,14 @@ export async function POST(req: NextRequest) {
       }
       await db.$executeRawUnsafe(s.sql);
       applied.push(`${s.table}.${s.column}`);
+    }
+    for (const t of TABLE_STATEMENTS) {
+      try {
+        await db.$executeRawUnsafe(t.sql);
+        applied.push(t.table);
+      } catch {
+        already.push(t.table); // e.g. index with a different storage state — non-fatal
+      }
     }
     return NextResponse.json({ ok: true, applied, alreadyPresent: already });
   } catch (e) {

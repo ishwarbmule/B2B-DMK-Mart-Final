@@ -44,6 +44,17 @@ export function StoreChrome({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // LOGOUT SAFETY — the browser's back/forward cache can redisplay a page that
+  // was rendered BEFORE logout without asking the server. Reload once so the
+  // edge login gate re-checks the (now cleared) session cookie.
+  useEffect(() => {
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) window.location.reload();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, []);
+
   // ?next=checkout return flow — after logging in from the checkout gate, the account
   // page redirects back to this page with ?next=checkout; auto-reopen checkout once the
   // session is confirmed logged-in (guests just stay on the page, cart untouched).

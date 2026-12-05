@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useState } from "react";
 import Image from "next/image";
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
-import { BadgePercent, Boxes, CheckCircle2, IndianRupee, Loader2, MapPin, MapPinned, MessageCircle, Pencil, Save, ShoppingCart, Star, Trash2, Truck, Users, XCircle } from "lucide-react";
+import { BadgePercent, Boxes, CheckCircle2, ChevronDown, IndianRupee, Loader2, MapPin, MapPinned, MessageCircle, Pencil, Save, Search, ShoppingCart, Star, Trash2, Truck, Users, X, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { api, ModuleHeader, StatCard, StatusBadge, Toggle } from "./ui-bits";
 import { Code39Svg } from "./barcode";
@@ -242,6 +242,22 @@ export function CustomersModule({ token }: { token: string }) {
   const [editForm, setEditForm] = useState<Record<string, string>>({});
   const [editPin, setEditPin] = useState<PickedLocation | null>(null);
   const [editBusy, setEditBusy] = useState(false);
+  // BRAND AUTHORITY — admin picks the brands THIS customer may see (empty = all brands)
+  const [allBrands, setAllBrands] = useState<{ id: string; name: string }[]>([]);
+  const [brandPick, setBrandPick] = useState<string[]>([]);
+  const [brandOpen, setBrandOpen] = useState(false);
+  const [brandQuery, setBrandQuery] = useState("");
+  // PER-CUSTOMER PRICE AUTHORITY — pinned pickup/delivery prices for this customer
+  type OvRow = { id: string; productId: string; pickupPrice: number | null; deliveryPrice: number | null; product: { name: string; sku: string; dealerPrice: number; tier1: number; tier2: number; tier3: number; tier4: number; tier5: number; deliveryRate: number } };
+  type OvProduct = { id: string; name: string; sku: string; dealerPrice: number; tier1: number; tier2: number; tier3: number; tier4: number; tier5: number; deliveryRate: number };
+  const [ovRows, setOvRows] = useState<OvRow[]>([]);
+  const [ovSearch, setOvSearch] = useState("");
+  const [ovResults, setOvResults] = useState<OvProduct[]>([]);
+  const [ovSearching, setOvSearching] = useState(false);
+  const [ovPicked, setOvPicked] = useState<OvProduct | null>(null);
+  const [ovPickup, setOvPickup] = useState("");
+  const [ovDelivery, setOvDelivery] = useState("");
+  const [ovBusy, setOvBusy] = useState(false);
 
   const load = async () => {
     setLoading(true);
@@ -257,7 +273,8 @@ export function CustomersModule({ token }: { token: string }) {
 
   useEffect(() => {
     void load();
-     
+    // the brand dropdown data (id + name is all the picker needs)
+    call("/api/admin/crud/brands").then((d: { rows?: { id: string; name: string }[] }) => setAllBrands((d.rows ?? []).map((r) => ({ id: String(r.id), name: String(r.name) })))).catch(() => {});
   }, [token]);
 
   const setCustomerStatus = async (id: string, newStatus: string) => {
@@ -267,6 +284,50 @@ export function CustomersModule({ token }: { token: string }) {
       load();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed");
+    }
+  };
+
+  /* ── per-customer price pins (pickup/delivery authority) ── */
+  const loadOv = async (cid: string) => {
+    try {
+      const d = await call(`/api/admin/customers/${cid}/product-prices`);
+      setOvRows((d.rows ?? []) as OvRow[]);
+    } catch { setOvRows([]); }
+  };
+  const searchOvProducts = async (q: string) => {
+    if (q.trim().length < 2) { setOvResults([]); return; }
+    setOvSearching(true);
+    try {
+      const d = await call(`/api/admin/products?q=${encodeURIComponent(q.trim())}&limit=8&status=active`);
+      setOvResults((d.rows ?? []) as OvProduct[]);
+    } catch { setOvResults([]); }
+    finally { setOvSearching(false); }
+  };
+  const saveOv = async (cid: string) => {
+    if (!ovPicked) { toast.error("Search and pick a product first"); return; }
+    setOvBusy(true);
+    try {
+      const pickup = ovPickup.trim() === "" ? null : Number(ovPickup);
+      const delivery = ovDelivery.trim() === "" ? null : Number(ovDelivery);
+      if ((pickup !== null && (!Number.isFinite(pickup) || pickup <= 0)) || (delivery !== null && (!Number.isFinite(delivery) || delivery <= 0))) {
+        toast.error("Prices must be blank (keep normal) or a number above 0");
+        return;
+      }
+      await call(`/api/admin/customers/${cid}/product-prices`, { method: "PUT", body: JSON.stringify({ productId: ovPicked.id, pickupPrice: pickup, deliveryPrice: delivery }) });
+      toast.success(`Custom price saved for ${ovPicked.name.slice(0, 30)}`);
+      setOvPicked(null); setOvPickup(""); setOvDelivery(""); setOvSearch(""); setOvResults([]);
+      await loadOv(cid);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Save failed");
+    } finally { setOvBusy(false); }
+  };
+  const removeOv = async (cid: string, productId: string) => {
+    try {
+      await call(`/api/admin/customers/${cid}/product-prices?productId=${productId}`, { method: "DELETE" });
+      toast.success("Custom price removed — normal pricing applies again");
+      await loadOv(cid);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Remove failed");
     }
   };
 
@@ -284,6 +345,15 @@ export function CustomersModule({ token }: { token: string }) {
     });
     const lat = Number(c.lat), lng = Number(c.lng);
     setEditPin(c.lat != null && c.lng != null && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng, source: "MAP" } : null);
+    // brand authority — pre-tick the saved list (missing/corrupt → empty = all brands)
+    try {
+      const parsed: unknown = JSON.parse(String(c.visibleBrands || "[]"));
+      setBrandPick(Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : []);
+    } catch { setBrandPick([]); }
+    setBrandOpen(false); setBrandQuery("");
+    // per-customer price pins
+    setOvPicked(null); setOvPickup(""); setOvDelivery(""); setOvSearch(""); setOvResults([]);
+    void loadOv(String(c.id));
   };
 
   const saveEdit = async (id: string) => {
@@ -296,6 +366,8 @@ export function CustomersModule({ token }: { token: string }) {
         city: editForm.city, pincode: editForm.pincode, customerType: editForm.customerType,
         tier: editForm.tier, creditLimit: Number(editForm.creditLimit) || 0, creditBalance: Number(editForm.creditBalance) || 0,
         status: editForm.status,
+        // BRAND AUTHORITY — the brands this customer may see ("[]" = every brand)
+        visibleBrands: JSON.stringify(brandPick),
       };
       if (editPin) {
         // the owner dropped/moved the pin — stamp it as the accurate store location
@@ -565,6 +637,179 @@ export function CustomersModule({ token }: { token: string }) {
                             compact
                             fitKey={editPanel ? 1 : 0}
                           />
+                        </div>
+                        {/* BRAND AUTHORITY — the admin decides which brands this customer sees */}
+                        <div className="relative md:col-span-3">
+                          <label className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-gray-600">
+                            <Boxes className="h-3.5 w-3.5 text-yellow-600" /> Brands to show this customer
+                            <span className="font-normal text-gray-400">— leave empty to show ALL brands</span>
+                            {brandPick.length > 0 && (
+                              <span className="rounded-full bg-yellow-100 px-2 py-0.5 text-[9px] font-bold text-yellow-800">
+                                {brandPick.length} brand{brandPick.length > 1 ? "s" : ""} selected
+                              </span>
+                            )}
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => setBrandOpen((o) => !o)}
+                            className="flex min-h-9 w-full items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-left text-[13px] outline-none focus:border-yellow-400"
+                          >
+                            <span className="truncate text-gray-700">
+                              {brandPick.length === 0
+                                ? "All brands (no restriction)"
+                                : brandPick.length <= 3
+                                  ? brandPick.map((bid) => allBrands.find((b) => b.id === bid)?.name ?? "?").join(", ")
+                                  : `${brandPick.length} brands selected`}
+                            </span>
+                            <ChevronDown className={`h-4 w-4 shrink-0 text-gray-400 transition ${brandOpen ? "rotate-180" : ""}`} />
+                          </button>
+                          {brandPick.length > 0 && (
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              {brandPick.map((bid) => (
+                                <span key={bid} className="flex items-center gap-1 rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-gray-700">
+                                  {allBrands.find((b) => b.id === bid)?.name ?? "?"}
+                                  <button type="button" onClick={() => setBrandPick((p) => p.filter((x) => x !== bid))} aria-label="Remove brand">
+                                    <X className="h-3 w-3 text-gray-400 hover:text-red-500" />
+                                  </button>
+                                </span>
+                              ))}
+                              <button type="button" onClick={() => setBrandPick([])} className="rounded-full px-2 py-0.5 text-[10px] font-bold text-red-600 hover:bg-red-50">
+                                Clear all — show every brand
+                              </button>
+                            </div>
+                          )}
+                          {brandOpen && (
+                            <div className="absolute z-30 mt-1 w-full rounded-xl border bg-white p-2 shadow-xl">
+                              <div className="relative mb-2">
+                                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+                                <input
+                                  autoFocus
+                                  value={brandQuery}
+                                  onChange={(e) => setBrandQuery(e.target.value)}
+                                  placeholder="Search brands…"
+                                  className="h-9 w-full rounded-lg border border-gray-200 pl-8 pr-2 text-[13px] outline-none focus:border-yellow-400"
+                                />
+                              </div>
+                              <div className="flex gap-1.5 pb-2">
+                                <button type="button" onClick={() => setBrandPick(allBrands.map((b) => b.id))} className="rounded-md border px-2 py-1 text-[10px] font-bold text-gray-600 hover:bg-gray-50">Select all</button>
+                                <button type="button" onClick={() => setBrandPick([])} className="rounded-md border px-2 py-1 text-[10px] font-bold text-gray-600 hover:bg-gray-50">Clear</button>
+                              </div>
+                              <div className="max-h-52 space-y-0.5 overflow-y-auto">
+                                {allBrands.filter((b) => b.name.toLowerCase().includes(brandQuery.trim().toLowerCase())).map((b) => (
+                                  <label key={b.id} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-[13px] text-gray-700 hover:bg-yellow-50">
+                                    <input
+                                      type="checkbox"
+                                      checked={brandPick.includes(b.id)}
+                                      onChange={(e) => setBrandPick((p) => (e.target.checked ? [...p, b.id] : p.filter((x) => x !== b.id)))}
+                                      className="h-3.5 w-3.5 accent-yellow-500"
+                                    />
+                                    {b.name}
+                                  </label>
+                                ))}
+                                {allBrands.filter((b) => b.name.toLowerCase().includes(brandQuery.trim().toLowerCase())).length === 0 && (
+                                  <p className="px-2 py-3 text-center text-[11px] text-gray-400">No brands match</p>
+                                )}
+                              </div>
+                              <button type="button" onClick={() => setBrandOpen(false)} className="mt-2 w-full rounded-lg bg-black py-1.5 text-[11px] font-bold text-yellow-400 hover:bg-gray-900">
+                                Done
+                              </button>
+                            </div>
+                          )}
+                          <p className="mt-1 text-[10px] leading-snug text-gray-400">
+                            This customer will see products, categories and brand pages of ONLY these brands — everywhere on the site.
+                          </p>
+                        </div>
+                        {/* PER-CUSTOMER PRICE AUTHORITY — pin pickup/delivery prices per product */}
+                        <div className="md:col-span-3">
+                          <label className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-gray-600">
+                            <IndianRupee className="h-3.5 w-3.5 text-yellow-600" /> Custom pickup / delivery pricing for this customer
+                            <span className="font-normal text-gray-400">— pin a price on any product; the customer sees only this price</span>
+                          </label>
+                          <div className="rounded-xl border bg-gray-50/60 p-2.5">
+                            {/* product search + pick */}
+                            <div className="relative">
+                              <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+                              <input
+                                value={ovSearch}
+                                onChange={(e) => { setOvSearch(e.target.value); void searchOvProducts(e.target.value); }}
+                                placeholder="Search a product by name / SKU…"
+                                className="h-9 w-full rounded-lg border border-gray-200 bg-white pl-8 pr-2 text-[13px] outline-none focus:border-yellow-400"
+                              />
+                              {ovSearch.trim().length >= 2 && ovResults.length > 0 && !ovPicked && (
+                                <div className="absolute z-30 mt-1 max-h-44 w-full overflow-y-auto rounded-xl border bg-white p-1 shadow-xl">
+                                  {ovResults.map((r) => (
+                                    <button
+                                      key={r.id}
+                                      type="button"
+                                      onClick={() => { setOvPicked(r); setOvPickup(""); setOvDelivery(""); setOvSearch(`${r.name} (${r.sku})`); setOvResults([]); }}
+                                      className="block w-full rounded-lg px-2 py-1.5 text-left text-[12px] hover:bg-yellow-50"
+                                    >
+                                      <span className="font-semibold text-gray-800">{r.name}</span>
+                                      <span className="ml-1 text-[10px] text-gray-400">{r.sku}</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                              {ovSearching && <Loader2 className="absolute right-2.5 top-2.5 h-4 w-4 animate-spin text-gray-300" />}
+                            </div>
+                            {/* picked product → pickup / delivery price inputs */}
+                            {ovPicked && (() => {
+                              const tierN = (editForm.tier || "tier4").replace("tier", "");
+                              const curPickup = Number((ovPicked as unknown as Record<string, number>)[`tier${tierN}`] ?? 0);
+                              const curDelivery = Number(ovPicked.deliveryRate ?? 0);
+                              return (
+                                <div className="mt-2 rounded-lg border border-yellow-200 bg-white p-2.5">
+                                  <p className="mb-2 text-[11px] font-bold text-gray-800">
+                                    {ovPicked.name} <span className="ml-1 font-mono text-[10px] text-gray-400">{ovPicked.sku}</span>
+                                    <button type="button" onClick={() => { setOvPicked(null); setOvSearch(""); }} className="ml-2 text-[10px] font-bold text-red-500 hover:underline">change</button>
+                                  </p>
+                                  <div className="grid gap-2 sm:grid-cols-2">
+                                    <div>
+                                      <label className="mb-1 block text-[10px] font-bold text-gray-500">
+                                        Pickup price ₹ <span className="font-normal text-gray-400">— now {formatINR(curPickup)} ({(editForm.tier || "tier4").toUpperCase()} rate)</span>
+                                      </label>
+                                      <input type="number" min="0" step="0.01" value={ovPickup} onChange={(e) => setOvPickup(e.target.value)} placeholder="keep normal" className="h-9 w-full rounded-lg border border-gray-200 px-3 text-[13px] outline-none focus:border-yellow-400" />
+                                    </div>
+                                    <div>
+                                      <label className="mb-1 block text-[10px] font-bold text-gray-500">
+                                        Delivery price ₹ <span className="font-normal text-gray-400">— now {formatINR(curDelivery)} (delivery-rate column)</span>
+                                      </label>
+                                      <input type="number" min="0" step="0.01" value={ovDelivery} onChange={(e) => setOvDelivery(e.target.value)} placeholder="keep normal" className="h-9 w-full rounded-lg border border-gray-200 px-3 text-[13px] outline-none focus:border-yellow-400" />
+                                    </div>
+                                  </div>
+                                  <div className="mt-2 flex items-center gap-2">
+                                    <button type="button" onClick={() => saveOv(String(c.id))} disabled={ovBusy} className="flex items-center gap-1 rounded-lg bg-black px-3 py-1.5 text-[11px] font-bold text-yellow-400 hover:bg-gray-900 disabled:opacity-50">
+                                      {ovBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />} Pin this price
+                                    </button>
+                                    <span className="text-[10px] text-gray-400">Leave a box empty to keep the normal price for that rate</span>
+                                  </div>
+                                </div>
+                              );
+                            })()}
+                            {/* existing pins */}
+                            {ovRows.length > 0 && (
+                              <div className="mt-2 space-y-1">
+                                <p className="text-[10px] font-bold uppercase tracking-wide text-gray-400">Pinned prices on this account ({ovRows.length})</p>
+                                {ovRows.map((row) => (
+                                  <div key={row.id} className="flex items-center justify-between gap-2 rounded-lg border bg-white px-2.5 py-1.5">
+                                    <span className="min-w-0 truncate text-[12px] text-gray-700">
+                                      {row.product.name} <span className="font-mono text-[10px] text-gray-400">{row.product.sku}</span>
+                                    </span>
+                                    <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-bold">
+                                      {row.pickupPrice != null && <span className="rounded bg-yellow-100 px-1.5 py-0.5 text-yellow-800" title="Pickup price pin">Pickup {formatINR(row.pickupPrice)}</span>}
+                                      {row.deliveryPrice != null && <span className="rounded bg-gray-100 px-1.5 py-0.5 text-gray-700" title="Delivery price pin">Delivery {formatINR(row.deliveryPrice)}</span>}
+                                      <button type="button" onClick={() => removeOv(String(c.id), row.productId)} aria-label="Remove custom price" className="rounded p-1 hover:bg-red-50">
+                                        <Trash2 className="h-3.5 w-3.5 text-red-500" />
+                                      </button>
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            <p className="mt-1.5 text-[10px] leading-snug text-gray-400">
+                              Pinned prices win over tier rates, delivery-rate columns AND deals — this customer sees and is billed exactly these prices.
+                            </p>
+                          </div>
                         </div>
                       </div>
                       <div className="mt-3 flex items-center justify-end gap-2">

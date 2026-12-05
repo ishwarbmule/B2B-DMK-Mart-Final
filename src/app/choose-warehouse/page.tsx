@@ -109,7 +109,8 @@ function Chooser() {
   const logout = async () => {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     clearCustomerToken();
-    router.push("/login");
+    // full-page navigation — the edge gate must re-check the cleared cookie
+    window.location.href = "/login";
   };
 
   const mismatchText = (w: WhRow) =>
