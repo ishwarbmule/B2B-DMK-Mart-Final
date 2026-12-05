@@ -741,11 +741,20 @@ export function CustomersModule({ token }: { token: string }) {
                                     <button
                                       key={r.id}
                                       type="button"
-                                      onClick={() => { setOvPicked(r); setOvPickup(""); setOvDelivery(""); setOvSearch(`${r.name} (${r.sku})`); setOvResults([]); }}
+                                      onClick={() => {
+                                        setOvPicked(r);
+                                        // pre-fill an existing pin so "Pin this price" updates exactly what the admin sees
+                                        const ex = ovRows.find((x) => x.productId === r.id);
+                                        setOvPickup(ex?.pickupPrice != null ? String(ex.pickupPrice) : "");
+                                        setOvDelivery(ex?.deliveryPrice != null ? String(ex.deliveryPrice) : "");
+                                        setOvSearch(`${r.name} (${r.sku})`);
+                                        setOvResults([]);
+                                      }}
                                       className="block w-full rounded-lg px-2 py-1.5 text-left text-[12px] hover:bg-yellow-50"
                                     >
                                       <span className="font-semibold text-gray-800">{r.name}</span>
                                       <span className="ml-1 text-[10px] text-gray-400">{r.sku}</span>
+                                      {ovRows.some((x) => x.productId === r.id) && <span className="ml-1 rounded bg-yellow-100 px-1 py-0.5 text-[9px] font-bold text-yellow-800">pinned</span>}
                                     </button>
                                   ))}
                                 </div>
