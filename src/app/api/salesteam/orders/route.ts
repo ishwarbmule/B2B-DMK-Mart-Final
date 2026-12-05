@@ -120,6 +120,15 @@ export async function POST(req: NextRequest) {
     const ids = d.items.map((i) => i.id);
     const products = await db.product.findMany({ where: { id: { in: ids }, active: true } });
     const map = new Map(products.map((p) => [p.id, p]));
+    // PER-CUSTOMER PRICE AUTHORITY — admin-pinned pickup/delivery prices beat the engine
+    const priceOverrideMap = new Map<string, { pickup: number | null; delivery: number | null }>();
+    try {
+      const orows = await db.customerProductPrice.findMany({
+        where: { customerId: cust.id, productId: { in: ids } },
+        select: { productId: true, pickupPrice: true, deliveryPrice: true },
+      });
+      for (const o of orows) priceOverrideMap.set(o.productId, { pickup: o.pickupPrice, delivery: o.deliveryPrice });
+    } catch { /* table not synced yet → no overrides */ }
 
     const lines: Array<{
       productId: string; sku: string; name: string; image: string; unitType: string; packQty: number;
@@ -131,7 +140,15 @@ export async function POST(req: NextRequest) {
       const ppu = piecesForUnit(it.unitType, p.packQty, p.piecesPerBox);
       // OWNER RULES (lib/pricing.ts): PICKUP → the buyer's own tier column ·
       // DELIVERY → the product's FIXED delivery-rate column (never changes with tier)
-      const unitPrice = unitPriceForLine(p, priceTier, it.unitType, fulfillment);
+      // — unless the admin pinned a price for THIS buyer on THIS product.
+      const ov = priceOverrideMap.get(it.id);
+      const pp = ov
+        ? { ...p, [priceTier]: ov.pickup ?? (p as unknown as Record<string, number>)[priceTier], deliveryRate: ov.delivery ?? p.deliveryRate }
+        : p;
+      let unitPrice = unitPriceForLine(pp, priceTier, it.unitType, fulfillment);
+      // the admin's per-customer pin is FINAL — beats tiers and deals (per-piece × unit pieces)
+      const ovPiece = fulfillment === "PICKUP" ? ov?.pickup : ov?.delivery;
+      if (ovPiece && ovPiece > 0) unitPrice = ovPiece * ppu;
       // FREE-GOODS GUARD — a line with no price anywhere must never be billed (₹0 order)
       if (unitPrice <= 0) continue;
       lines.push({

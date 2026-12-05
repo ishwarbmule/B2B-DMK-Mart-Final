@@ -152,6 +152,7 @@ model Product {
 
   orderItems      OrderItem[]
   warehouseStocks WarehouseStock[]
+  customerPrices  CustomerProductPrice[]
 
   @@index([name])
   @@index([company])
@@ -191,9 +192,33 @@ model Customer {
   lng                Float?
   geoSource          String    @default("") // MAP | GPS | ADMIN
   geoUpdatedAt       DateTime?
+  // BRAND VISIBILITY AUTHORITY — admin picks which brands THIS customer may see.
+  // JSON array of Brand ids (Prisma relation avoided on purpose: it's a filter list,
+  // not ownership). "[]" = no restriction — the customer sees EVERY brand.
+  visibleBrands      String    @default("[]")
+  // per-product price authority rows (CustomerProductPrice) — admin-override pickup/delivery
+  priceOverrides     CustomerProductPrice[]
   orders             Int       @default(0)
   totalSpent         Float     @default(0)
   createdAt          DateTime  @default(now())
+}
+
+/// PER-CUSTOMER PRODUCT PRICING AUTHORITY — the admin may pin the PICKUP and/or
+/// DELIVERY price of a specific product for a SPECIFIC customer. Null field = no
+/// override for that rate (the normal owner rules apply: pickup → buyer's tier
+/// column, delivery → the product's fixed delivery-rate column). A set field (>0)
+/// is the price that customer sees AND is billed on orders — nothing else applies.
+model CustomerProductPrice {
+  id            String   @id @default(cuid())
+  customerId    String
+  customer      Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  pickupPrice   Float?
+  deliveryPrice Float?
+  createdAt     DateTime @default(now())
+
+  @@unique([customerId, productId])
 }
 
 // ───────────────────────── ORDERS (OTP + unit-aware items) ─────────────────────────

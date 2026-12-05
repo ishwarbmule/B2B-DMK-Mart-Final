@@ -67,15 +67,32 @@ export async function GET(req: NextRequest) {
 
   // ── buyer identity once: tier drives BOTH the location catalog and the price filter ──
   const customerId = customerFromReq(req);
-  let buyerTier = GUEST_TIER; // logged-out visitors see wholesale (tier2) piece prices
+  // LOGIN-FIRST DATA GATE — the page gate (proxy.ts) blocks the pages; this is the
+  // gate that protects the DATA. A logged-out visitor (stale SPA cache, direct API
+  // call after logout) gets 401 — the storefront shows empty shelves, never a guest
+  // catalog with prices. Admin surfaces use their own Bearer APIs, not this route.
+  if (!customerId) {
+    return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  }
+  let buyerTier = GUEST_TIER; // never actually used as guest — every caller is authenticated
   let buyerWarehouseName = "";
   let buyerCity: string | null = null;
+  let visibleBrandIds: string[] = []; // admin brand authority — "[]" = every brand
   let scopedWarehouseId = ""; // the godown whose products THIS buyer browses
   if (customerId) {
-    const cust = await db.customer.findUnique({
-      where: { id: customerId },
-      select: { city: true, pincode: true, tier: true, status: true },
-    });
+    let cust: { city: string; pincode: string; tier: string; status: string; visibleBrands: string } | null = null;
+    try {
+      cust = await db.customer.findUnique({
+        where: { id: customerId },
+        select: { city: true, pincode: true, tier: true, status: true, visibleBrands: true },
+      });
+    } catch {
+      // pre-schema-sync window: the column may not exist yet — degrade to unrestricted
+      cust = await db.customer.findUnique({
+        where: { id: customerId },
+        select: { city: true, pincode: true, tier: true, status: true },
+      }).then((c) => (c ? { ...c, visibleBrands: "[]" } : null));
+    }
     // API-level approval gate: a suspended/pending account's old token must not
     // keep working even if the login page never let them back in
     if (cust && cust.status !== "APPROVED") {
@@ -84,6 +101,13 @@ export async function GET(req: NextRequest) {
     if (cust) {
       buyerTier = /^tier[1-5]$/.test(cust.tier) ? cust.tier : GUEST_TIER;
       buyerCity = cust.city?.trim() || null;
+      // BRAND AUTHORITY — admin picked the brands this customer may see. An empty
+      // list means NO restriction (every brand). Applied below as an AND filter so
+      // it combines with any brand/category/search filters.
+      try {
+        const parsed: unknown = JSON.parse(cust.visibleBrands || "[]");
+        if (Array.isArray(parsed)) visibleBrandIds = parsed.filter((v): v is string => typeof v === "string" && v.length > 0);
+      } catch { /* corrupt JSON → unrestricted */ }
       if (!includeInactive) {
         const whs = await db.warehouse.findMany({
           where: { active: true },
@@ -136,6 +160,12 @@ export async function GET(req: NextRequest) {
     where.AND = [...((where.AND as unknown[]) ?? []), seenPrice];
   }
 
+  // BRAND AUTHORITY filter — non-empty list → this buyer sees ONLY those brands
+  // (catalog, search, brand pages, home rails — everything routes through here).
+  if (visibleBrandIds.length > 0) {
+    where.AND = [...((where.AND as unknown[]) ?? []), { brandId: { in: visibleBrandIds } }];
+  }
+
   // UNPRICED PRODUCTS NEVER REACH BUYERS — a product with NO price at all (every
   // tier column, dealerPrice and deliveryRate empty) would show ₹0 on the cards
   // and bill ₹0 at checkout. ERP sync rows sometimes land before their prices;
@@ -186,30 +216,63 @@ export async function GET(req: NextRequest) {
     }),
   ]);
 
+  // PER-CUSTOMER PRICE AUTHORITY — the admin may pin a pickup and/or delivery
+  // price for THIS buyer on specific products. The override replaces the tier
+  // column (pickup source) and the delivery-rate column (delivery source) in the
+  // buyer payload, so every client surface — cards, detail, cart, checkout —
+  // shows the admin's price automatically; the order routes apply the same
+  // overrides when they re-price authoritatively. Missing table (pre-schema-sync
+  // window) → no overrides, old behaviour.
+  const overrideMap = new Map<string, { pickup: number | null; delivery: number | null }>();
+  if (products.length > 0) {
+    try {
+      const orows = await db.customerProductPrice.findMany({
+        where: { customerId, productId: { in: products.map((p) => p.id) } },
+        select: { productId: true, pickupPrice: true, deliveryPrice: true },
+      });
+      for (const o of orows) {
+        overrideMap.set(o.productId, { pickup: o.pickupPrice, delivery: o.deliveryPrice });
+      }
+    } catch { /* table not synced yet → no overrides */ }
+  }
+
   // Buyer-safe payload whitelist: purchase cost and the live stock NUMBER never
   // leave the admin panel (Task 12g + Task 15) — only the boolean availability
   // flag rides along (powers the in-stock glow dot on product images).
   // Tiers + packPrice ride along for the client-side slab pricing engine.
   // Location pricing: the logged-in buyer's city override rides as locPrice (all other
   // cities' overrides stay server-side).
-  const safe = products.map((p) => ({
-    id: p.id, sku: p.sku, slug: p.slug, name: p.name,
-    dealerPrice: p.dealerPrice, basePrice: p.basePrice, mrp: p.mrp,
-    tier1: p.tier1, tier2: p.tier2, tier3: p.tier3, tier4: p.tier4, tier5: p.tier5,
-    // admin-set per-piece delivery rate — the FIXED delivery price billed on
-    // delivery orders. Same for every buyer; never changes with tier (owner rule).
-    deliveryRate: p.deliveryRate,
-    ...(buyerCity ? { locPrice: locationPriceFor(p.locationPrices, buyerCity) } : {}),
-    packPrice: p.packPrice, packQty: p.packQty, piecesPerBox: p.piecesPerBox, unit: p.unit,
-    barcode: p.barcode, gst: p.gst, image: p.image,
-    inStock: scopedWarehouseId
-      ? ((p as unknown as { warehouseStocks?: { qty: number }[] }).warehouseStocks ?? []).some((s) => s.qty > 0)
-      : p.stock > 0,
-    isHot: p.isHot, isTop: p.isTop, isFeatured: p.isFeatured, isDeal: p.isDeal, dealPrice: p.dealPrice,
-    active: p.active, rating: p.rating, reviewCount: p.reviewCount,
-    company: p.company,
-    brand: p.brand, topId: p.topId, midId: p.midId, endId: p.endId, createdAt: p.createdAt,
-  }));
+  const safe = products.map((p) => {
+    const ov = overrideMap.get(p.id);
+    return {
+      id: p.id, sku: p.sku, slug: p.slug, name: p.name,
+      dealerPrice: p.dealerPrice, basePrice: p.basePrice, mrp: p.mrp,
+      tier1: p.tier1, tier2: p.tier2, tier3: p.tier3, tier4: p.tier4, tier5: p.tier5,
+      // admin-set per-piece delivery rate — the FIXED delivery price billed on
+      // delivery orders. Same for every buyer; never changes with tier (owner rule).
+      deliveryRate: p.deliveryRate,
+      ...(buyerCity ? { locPrice: locationPriceFor(p.locationPrices, buyerCity) } : {}),
+      packPrice: p.packPrice, packQty: p.packQty, piecesPerBox: p.piecesPerBox, unit: p.unit,
+      barcode: p.barcode, gst: p.gst, image: p.image,
+      inStock: scopedWarehouseId
+        ? ((p as unknown as { warehouseStocks?: { qty: number }[] }).warehouseStocks ?? []).some((s) => s.qty > 0)
+        : p.stock > 0,
+      isHot: p.isHot, isTop: p.isTop, isFeatured: p.isFeatured, isDeal: p.isDeal, dealPrice: p.dealPrice,
+      active: p.active, rating: p.rating, reviewCount: p.reviewCount,
+      company: p.company,
+      brand: p.brand, topId: p.topId, midId: p.midId, endId: p.endId, createdAt: p.createdAt,
+    };
+  });
+  // apply the admin's per-customer overrides AFTER mapping — the buyer's own tier
+  // column (pickup source) and the delivery-rate column get the pinned values
+  if (overrideMap.size > 0) {
+    for (const row of safe) {
+      const ov = overrideMap.get(row.id);
+      if (!ov) continue;
+      if (ov.pickup && ov.pickup > 0) (row as unknown as Record<string, unknown>)[buyerTier] = ov.pickup;
+      if (ov.delivery && ov.delivery > 0) row.deliveryRate = ov.delivery;
+    }
+  }
 
   const res = NextResponse.json({
     products: safe,

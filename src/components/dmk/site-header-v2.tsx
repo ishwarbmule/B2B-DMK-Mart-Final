@@ -56,7 +56,12 @@ export function SiteHeaderV2() {
     fetch("/api/auth/logout", { method: "POST" }).catch(() => {}); // clears the gate cookies too
     useCustomerSession.setState({ customer: null, nearestWarehouse: null, warehouses: [], loaded: true, loading: false });
     toast.success("Logged out — see you soon!");
-    router.push("/login");
+    // FULL-PAGE navigation, never router.push: the App Router's client cache can
+    // still render a prefetched homepage/products WITHOUT re-running the login
+    // gate (the reported "after logout the homepage still shows" bug). A hard
+    // navigation always reloads, so the edge gate (proxy.ts) decides — logged
+    // out → straight to /login, no cached storefront.
+    window.location.href = "/login";
   };
 
   const tops = catalog?.tops ?? [];

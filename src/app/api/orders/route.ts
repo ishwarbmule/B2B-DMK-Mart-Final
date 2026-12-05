@@ -135,6 +135,17 @@ export async function POST(req: NextRequest) {
     });
     const map = new Map(products.map((p) => [p.id, p]));
 
+    // PER-CUSTOMER PRICE AUTHORITY — admin-pinned pickup/delivery prices for THIS
+    // buyer beat every generic rule (tier column, delivery-rate column, deals).
+    const priceOverrideMap = new Map<string, { pickup: number | null; delivery: number | null }>();
+    try {
+      const orows = await db.customerProductPrice.findMany({
+        where: { customerId, productId: { in: ids } },
+        select: { productId: true, pickupPrice: true, deliveryPrice: true },
+      });
+      for (const o of orows) priceOverrideMap.set(o.productId, { pickup: o.pickupPrice, delivery: o.deliveryPrice });
+    } catch { /* table not synced yet → no overrides */ }
+
     // active offers (for offer-linked pricing/badging)
     const now = new Date();
     const offers = await db.offer.findMany({
@@ -154,7 +165,12 @@ export async function POST(req: NextRequest) {
       const ppu = piecesForUnit(it.unitType, p.packQty, p.piecesPerBox);
       // OWNER RULES (lib/pricing.ts): PICKUP → the buyer's own tier column ·
       // DELIVERY → the product's FIXED delivery-rate column (never changes with tier)
-      let unitPrice = unitPriceForLine(p, priceTier, it.unitType, fulfillment);
+      // — unless the admin pinned a price for THIS buyer on THIS product.
+      const ov = priceOverrideMap.get(it.id);
+      const pp = ov
+        ? { ...p, [priceTier]: ov.pickup ?? (p as unknown as Record<string, number>)[priceTier], deliveryRate: ov.delivery ?? p.deliveryRate }
+        : p;
+      let unitPrice = unitPriceForLine(pp, priceTier, it.unitType, fulfillment);
       // deal price override (single pieces only, both fulfillment modes)
       if (p.isDeal && p.dealPrice > 0 && it.unitType === "SINGLE") unitPrice = p.dealPrice;
       // mega offer discount on eligible scope
@@ -167,6 +183,10 @@ export async function POST(req: NextRequest) {
           unitPrice = Math.round(unitPrice * (1 - megaOffer.discountValue / 100) * 100) / 100;
         }
       }
+      // the admin's per-customer pin is FINAL for this buyer — applied LAST so it
+      // beats tiers, deals AND mega offers (per-piece × pieces in the chosen unit)
+      const ovPiece = fulfillment === "PICKUP" ? ov?.pickup : ov?.delivery;
+      if (ovPiece && ovPiece > 0) unitPrice = ovPiece * ppu;
       // FREE-GOODS GUARD — a line with no price anywhere (every tier column,
       // dealerPrice and deliveryRate empty, no deal price) must never be billed.
       // Buyers cannot reach these (lists + detail hide unpriced products); this

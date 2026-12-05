@@ -1,18 +1,34 @@
-/** GET /api/catalog — storefront bootstrap: brands, nav tree, sliders, ads, settings, active offer, home coupons, footer pages. */
-import { NextResponse } from "next/server";
+/** GET /api/catalog — storefront bootstrap: brands, nav tree, sliders, ads, settings, active offer, home coupons, footer pages.
+ *  Brand authority: a logged-in customer whose admin restricted their brand list gets ONLY those brands here
+ *  (header menus, brands page, brand rails) — the product lists are filtered separately in /api/products. */
+import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
+import { customerFromReq } from "@/lib/customer-auth";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const now = new Date();
-  const [tops, brands, sliders, ads, settingsRaw, activeOffer, homeCoupons, pages, topCounts, approvedStores, warehouses, salespersons] = await Promise.all([
+  // buyer brand authority ("[]" or missing column = every brand)
+  let visibleBrandIds: string[] | null = null;
+  const customerId = customerFromReq(req);
+  if (customerId) {
+    try {
+      const c = await db.customer.findUnique({ where: { id: customerId }, select: { visibleBrands: true } });
+      const parsed: unknown = c ? JSON.parse(c.visibleBrands || "[]") : [];
+      if (Array.isArray(parsed)) {
+        const ids = parsed.filter((v): v is string => typeof v === "string" && v.length > 0);
+        if (ids.length > 0) visibleBrandIds = ids;
+      }
+    } catch { /* pre-schema-sync window → unrestricted */ }
+  }
+  const [tops, brandsRaw, sliders, ads, settingsRaw, activeOffer, homeCoupons, pages, topCounts, approvedStores, warehouses, salespersons] = await Promise.all([
     db.topCategory.findMany({
       orderBy: { sortOrder: "asc" },
       include: { mids: { orderBy: { name: "asc" }, include: { ends: { orderBy: { name: "asc" } } } } },
     }),
     db.brand.findMany({
-      where: { active: true },
+      where: { active: true, ...(visibleBrandIds ? { id: { in: visibleBrandIds } } : {}) },
       orderBy: [{ isFeatured: "desc" }, { sortOrder: "asc" }],
       include: { _count: { select: { products: { where: { active: true } } } } },
     }),
@@ -49,12 +65,12 @@ export async function GET() {
   const stats = {
     products: topCounts.reduce((acc, r) => acc + r._count._all, 0),
     stores: approvedStores,
-    brands: brands.length,
+    brands: brandsRaw.length,
   };
 
   const res = NextResponse.json({
     tops: topsWithCounts,
-    brands,
+    brands: brandsRaw,
     sliders,
     ads,
     settings,

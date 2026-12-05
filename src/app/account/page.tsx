@@ -183,6 +183,9 @@ function AccountInner() {
     setOrders([]);
     setStep("identify");
     toast("Signed out of your B2B account");
+    // FULL-PAGE navigation to /login — router.push could render a cached page
+    // without the edge gate re-checking the (now cleared) session cookie
+    window.location.href = "/login";
   };
 
   const openProfileEditor = () => {
