@@ -282,12 +282,10 @@ export async function GET(req: NextRequest) {
     ...(flagAll ? { grouped: true } : {}),
     ...(buyerWarehouseName ? { buyerWarehouse: buyerWarehouseName } : {}),
   });
-  // Cacheable browsing (category/brand/flag pages) → served from Vercel edge CDN in ~100ms.
-  // Admin (all=1), live search and location-filtered requests stay uncached so results are always fresh.
-  if (!includeInactive && !q && !buyerWarehouseName) {
-    res.headers.set("Cache-Control", "public, s-maxage=15");
-  } else {
-    res.headers.set("Cache-Control", "private, no-store");
-  }
+  // EVERY buyer request is now authenticated (401 above) and PERSONAL — tier
+  // prices, brand authority and per-customer price pins all vary by customer,
+  // so nothing here may be edge-cached (a shared cache would show one buyer
+  // another buyer's prices/brands).
+  res.headers.set("Cache-Control", "private, no-store");
   return res;
 }

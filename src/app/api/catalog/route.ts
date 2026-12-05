@@ -81,9 +81,9 @@ export async function GET(req: NextRequest) {
     warehouses,
     salespersons,
   });
-  // Short edge cache only — NO stale-while-revalidate (SWR served the previous
-  // copy first, making the site flash old banners/offers for a few seconds).
-  // 15s window keeps admin edits near-instant while still absorbing traffic bursts.
-  res.headers.set("Cache-Control", "public, s-maxage=15");
+  // Short edge cache ONLY for anonymous callers (login page bootstrap). A logged-in
+  // customer's brand list is PERSONAL (admin brand authority) — their responses must
+  // never land in the shared edge cache, or one buyer could see another's brands.
+  res.headers.set("Cache-Control", customerId ? "private, no-store" : "public, s-maxage=15");
   return res;
 }
