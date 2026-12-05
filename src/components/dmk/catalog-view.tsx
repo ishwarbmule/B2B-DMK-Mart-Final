@@ -97,7 +97,18 @@ export function CatalogView({
     // 300 ms debounce — price/keyword typing settles before the query fires
     const timer = setTimeout(() => {
       fetchPage(params)
-        .then((d) => { if (!cancelled) { setData(d); setBuyerWarehouse(d.buyerWarehouse || ""); } })
+        .then((d) => {
+          if (cancelled) return;
+          // An auth hiccup returns error JSON without a products array — storing
+          // it raw crashed the brand-blocks useMemo ("A.products is not
+          // iterable"). Always land a well-formed payload.
+          setData({
+            products: Array.isArray(d?.products) ? d.products : [],
+            total: d?.total ?? 0,
+            pages: d?.pages ?? 1,
+          });
+          setBuyerWarehouse(d?.buyerWarehouse || "");
+        })
         .catch(() => {})
         .finally(() => { if (!cancelled) setLoading(false); });
     }, 300);
