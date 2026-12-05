@@ -23,8 +23,14 @@ export function useCatalog() {
     fetch("/api/catalog")
       .then((r) => r.json())
       .then((d: CatalogPayload) => {
-        cachedCatalog = d;
-        setCatalog(d);
+        // An auth hiccup returns {error} without the catalog arrays — caching
+        // that would blank the brand strip, categories and sliders for the
+        // whole tab session (and crash flag-view consumers). Only cache a
+        // payload that actually looks like the catalog.
+        if (d && Array.isArray(d.tops) && Array.isArray(d.brands)) {
+          cachedCatalog = d;
+          setCatalog(d);
+        }
       })
       .catch(() => {});
   }, []);

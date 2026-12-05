@@ -76,12 +76,36 @@ export function extractCustomerToken(header: string | null): string | null {
   return header;
 }
 
+/** Pull a named cookie out of a raw Cookie header (works for a plain Request —
+ *  NextRequest has .cookies, but customer APIs receive both shapes). */
+function rawCookie(header: string | null, name: string): string | null {
+  if (!header) return null;
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq === -1) continue;
+    if (part.slice(0, eq).trim() === name) {
+      const v = part.slice(eq + 1).trim();
+      return /^".*"$/.test(v) ? v.slice(1, -1) : v;
+    }
+  }
+  return null;
+}
+
 /** Returns the authenticated customer id or null.
- *  Tokens older than 180 days are rejected (stolen tokens are not immortal);
- *  the 30-day dmk_sess gate cookie is refreshed by /api/auth/me, so a buyer
- *  who visits at least twice a year keeps a working session. */
+ *  Identity sources, in order: the x-customer-token header (the localStorage
+ *  token) then the dmk_sess gate cookie. THE COOKIE IS NOT A SECOND-CLASS
+ *  SOURCE — the page gate (proxy.ts) trusts exactly that httpOnly cookie, and
+ *  it lives 30 days while a sessionStorage token ("remember me" unchecked)
+ *  dies with the browser. Without the fallback those buyers passed the page
+ *  gate, rendered the homepage, and then every /api/products call returned 401
+ *  and the catalog crashed ("A.products is not iterable"). Tokens older than
+ *  180 days are rejected in both sources; suspended accounts stay blocked by
+ *  the per-route DB status checks. */
 export function customerFromReq(req: Request): string | null {
-  return verifyCustomerToken(extractCustomerToken(req.headers.get("x-customer-token")), { maxAgeSec: 180 * 86400 });
+  const fromHeader = verifyCustomerToken(extractCustomerToken(req.headers.get("x-customer-token")), { maxAgeSec: 180 * 86400 });
+  if (fromHeader) return fromHeader;
+  const fromCookie = verifyCustomerToken(rawCookie(req.headers.get("cookie"), "dmk_sess"), { maxAgeSec: 180 * 86400 });
+  return fromCookie;
 }
 
 /** Normalize a login identifier: 10-digit Indian mobile (strips +91/spaces) or lowercase email. */
