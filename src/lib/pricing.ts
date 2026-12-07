@@ -150,3 +150,45 @@ export function unitPriceForLine(
 }
 
 export const isFulfillment = (v: unknown): v is Fulfillment => v === "PICKUP" || v === "DELIVERY";
+
+/* ── CUSTOMER-WIDE PRICE AUTHORITY (all brands · all products) ────────────────
+ * The admin may point ONE customer's pricing at a different price column for
+ * EVERY product of EVERY brand:
+ *   pickup source   "" = the buyer's own tier column (owner rule)
+ *                   | "tier1".."tier5" — that slab column, every product
+ *   delivery source "" = the fixed delivery-rate column (owner rule)
+ *                   | "tier1".."tier5" — that slab column as the delivery rate
+ *                   | "pickup" — this buyer's pickup piece price
+ * A 0 in the chosen column means "keep the default there" (the engine's
+ * dealerPrice fallback keeps the line off ₹0). Per-product pins
+ * (CustomerProductPrice) are applied ON TOP and win over these rules —
+ * priority: product pin > customer-wide rule > owner's global two rules. */
+export type TierSource = "tier1" | "tier2" | "tier3" | "tier4" | "tier5";
+
+export const isTierSource = (v: unknown): v is TierSource =>
+  v === "tier1" || v === "tier2" || v === "tier3" || v === "tier4" || v === "tier5";
+
+/** Column values to swap into a buyer payload / re-price for one product under
+ *  this customer's wide rules. Undefined = leave the default value in place. */
+export function customerRuleSwap(
+  p: SlabInput,
+  buyerTier: string,
+  pickupSource: string | null | undefined,
+  deliverySource: string | null | undefined,
+): { tierColumn?: number; deliveryRate?: number } {
+  const out: { tierColumn?: number; deliveryRate?: number } = {};
+  if (isTierSource(pickupSource)) {
+    const v = Math.round(tierColumnOf(p, pickupSource));
+    if (v > 0) out.tierColumn = v;
+  }
+  if (deliverySource === "pickup") {
+    // delivery billed at THIS buyer's pickup piece price (after the pickup rule)
+    const own = tierColumnOf(p, buyerTier);
+    const piece = out.tierColumn ?? (own > 0 ? own : p.dealerPrice || 0);
+    if (piece > 0) out.deliveryRate = Math.round(piece);
+  } else if (isTierSource(deliverySource)) {
+    const v = Math.round(tierColumnOf(p, deliverySource));
+    if (v > 0) out.deliveryRate = v;
+  }
+  return out;
+}
