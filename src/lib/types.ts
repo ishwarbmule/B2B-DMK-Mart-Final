@@ -159,6 +159,13 @@ export interface DProduct {
   /** admin-set per-piece delivery rate — the FIXED DELIVERY price billed on delivery
    *  orders, same for every customer, never changes with tier (owner rule) */
   deliveryRate?: number;
+  // CUSTOMER-WIDE PRICE AUTHORITY — the admin can switch an entire rate OFF for
+  // one buyer ("no pickup pricing showing" / "no delivery pricing showing").
+  // True = this buyer must NEVER see that rate: product cards drop the row,
+  // the detail buy box loses the mode card, cart/checkout hide the option and
+  // /api/orders refuses orders in the hidden mode.
+  pickupHidden?: boolean;
+  deliveryHidden?: boolean;
   // Location pricing: the logged-in buyer's city override, resolved server-side
   // from Product.locationPrices — DISPLAY ONLY (city MRP for the strike-through);
   // the two billed rates follow the owner rules in lib/pricing.ts.

@@ -111,12 +111,21 @@ export function ProductCard({ p }: { p: DProduct }) {
   // the owner set them: Pickup = the buyer's OWN tier price (tier1 account → tier1
   // price, tier2 → tier2 …; whole rupees, nothing else applied) · Delivery = the
   // same FIXED admin delivery-rate column (never changes with tier).
+  // CUSTOMER-WIDE PRICE AUTHORITY — the admin can switch a rate OFF for this buyer
+  // ("no pickup pricing showing" / "no delivery pricing showing"): the hidden rate
+  // never renders here — cards show only the rate this buyer can actually see.
   const tier = sessionTier || "tier2";
   const piece = piecePriceOf(p, tier);
   const dealActive = p.isDeal && !!p.dealPrice && p.dealPrice > 0;
   const priceShown = dealActive ? (p.dealPrice ?? piece) : piece;
   const delRate = deliveryUnitPrice(p, tier, "SINGLE");
-  const disc = discountPct(p.locPrice?.mrp ?? p.mrp, delRate);
+  const pickupOff = !!p.pickupHidden;
+  const deliveryOff = !!p.deliveryHidden;
+  const bothHidden = pickupOff && deliveryOff;
+  // headline = delivery rate (owner rule) — but a delivery-hidden buyer sees their
+  // pickup price up top instead; a buyer with BOTH rates hidden sees no number at all
+  const headline = bothHidden ? 0 : deliveryOff ? priceShown : delRate;
+  const disc = bothHidden ? 0 : discountPct(p.locPrice?.mrp ?? p.mrp, headline);
   const href = p.slug ? `/product/${p.slug}` : "#";
 
   return (
@@ -181,34 +190,48 @@ export function ProductCard({ p }: { p: DProduct }) {
           )}
         </div>
         <div className="mt-auto pt-1">
-          {/* headline price = the product's FIXED delivery rate (owner rule) */}
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-lg font-extrabold tracking-tight text-gray-900 sm:text-xl">{formatINR(delRate)}</span>
-            <span className="text-[11px] font-semibold text-gray-400">/pc</span>
-            {(p.locPrice?.mrp ?? p.mrp) > delRate && <span className="text-xs font-medium text-gray-400 line-through">{formatINR(p.locPrice?.mrp ?? p.mrp)}</span>}
-          </div>
-          {/* the two rates — label-left / price-right rows (receipt style): aligned edges
-              on every device, prices never wrap mid-number or truncate, /pc never floats */}
-          <div className="mt-1.5 space-y-1 rounded-lg bg-gray-50 px-1.5 py-2 text-[11px]">
-            <div className="flex items-center justify-between gap-1.5">
-              <span className="flex shrink-0 items-center gap-0.5 text-[9px] font-bold uppercase tracking-wide text-gray-500" title="Your tier price — collect from your nearest warehouse">
-                <Store className="h-2.5 w-2.5 shrink-0 text-yellow-600" /> Pickup
-              </span>
-              <span className="truncate text-xs font-black tabular-nums text-gray-900 sm:text-sm">
-                {formatINR(priceShown)}
-                <span className="ml-px text-[10px] font-semibold text-gray-400">/pc</span>
-              </span>
+          {/* headline price — the FIXED delivery rate (owner rule), or this buyer's
+              pickup price when the admin hid delivery pricing for them */}
+          {!bothHidden ? (
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-lg font-extrabold tracking-tight text-gray-900 sm:text-xl">{formatINR(headline)}</span>
+              <span className="text-[11px] font-semibold text-gray-400">/pc</span>
+              {(p.locPrice?.mrp ?? p.mrp) > headline && <span className="text-xs font-medium text-gray-400 line-through">{formatINR(p.locPrice?.mrp ?? p.mrp)}</span>}
             </div>
-            <div className="flex items-center justify-between gap-1.5 border-t border-gray-200 pt-1">
-              <span className="flex shrink-0 items-center gap-0.5 text-[9px] font-bold uppercase tracking-wide text-gray-500" title="Fixed delivery rate from the admin delivery-rate column — same for every customer, never changes with tier">
-                <Truck className="h-2.5 w-2.5 shrink-0 text-gray-500" /> Delivery
-              </span>
-              <span className="truncate text-xs font-black tabular-nums text-gray-900 sm:text-sm">
-                {formatINR(delRate)}
-                <span className="ml-px text-[10px] font-semibold text-gray-400">/pc</span>
-              </span>
+          ) : (
+            <p className="text-sm font-extrabold text-gray-900">Prices on request</p>
+          )}
+          {/* the rates — label-left / price-right rows (receipt style): aligned edges
+              on every device, prices never wrap mid-number or truncate, /pc never floats.
+              A rate the admin hid for this buyer simply does not render. */}
+          {!bothHidden ? (
+            <div className="mt-1.5 space-y-1 rounded-lg bg-gray-50 px-1.5 py-2 text-[11px]">
+              {!pickupOff && (
+                <div className="flex items-center justify-between gap-1.5">
+                  <span className="flex shrink-0 items-center gap-0.5 text-[9px] font-bold uppercase tracking-wide text-gray-500" title="Your tier price — collect from your nearest warehouse">
+                    <Store className="h-2.5 w-2.5 shrink-0 text-yellow-600" /> Pickup
+                  </span>
+                  <span className="truncate text-xs font-black tabular-nums text-gray-900 sm:text-sm">
+                    {formatINR(priceShown)}
+                    <span className="ml-px text-[10px] font-semibold text-gray-400">/pc</span>
+                  </span>
+                </div>
+              )}
+              {!deliveryOff && (
+                <div className={`flex items-center justify-between gap-1.5 ${pickupOff ? "" : "border-t border-gray-200 pt-1"}`}>
+                  <span className="flex shrink-0 items-center gap-0.5 text-[9px] font-bold uppercase tracking-wide text-gray-500" title="Fixed delivery rate from the admin delivery-rate column — same for every customer, never changes with tier">
+                    <Truck className="h-2.5 w-2.5 shrink-0 text-gray-500" /> Delivery
+                  </span>
+                  <span className="truncate text-xs font-black tabular-nums text-gray-900 sm:text-sm">
+                    {formatINR(delRate)}
+                    <span className="ml-px text-[10px] font-semibold text-gray-400">/pc</span>
+                  </span>
+                </div>
+              )}
             </div>
-          </div>
+          ) : (
+            <p className="mt-1.5 rounded-lg bg-gray-50 px-2 py-2 text-[11px] font-semibold text-gray-500">Pricing on request — contact us to order</p>
+          )}
           {hydrated && inCart > 0 ? (
             <div className="mt-2 flex items-center justify-between rounded-lg bg-yellow-400 px-1 py-1">
               <button
@@ -237,9 +260,13 @@ export function ProductCard({ p }: { p: DProduct }) {
                 addItem(toCartItem(p, unitType), 1);
                 toast.success(`Added ${p.name} (1 pc)`);
               }}
-              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg bg-black py-2 text-xs font-bold uppercase tracking-wide text-yellow-400 transition hover:bg-gray-800"
+              disabled={bothHidden}
+              title={bothHidden ? "Pricing on request — contact us to order" : undefined}
+              className={`mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-bold uppercase tracking-wide transition ${
+                bothHidden ? "cursor-not-allowed bg-gray-300 text-gray-600" : "bg-black text-yellow-400 hover:bg-gray-800"
+              }`}
             >
-              <ShoppingCart className="h-3.5 w-3.5" /> Add Piece
+              <ShoppingCart className="h-3.5 w-3.5" /> {bothHidden ? "Call to order" : "Add Piece"}
             </button>
           )}
         </div>
@@ -251,9 +278,16 @@ export function ProductCard({ p }: { p: DProduct }) {
 /** compact row card used in horizontal rails */
 export function ProductCardMini({ p }: { p: DProduct }) {
   const addItem = useCartStore((s) => s.addItem);
-  // headline price = the product's FIXED delivery rate (owner rule — same as ProductCard)
+  // headline price = the product's FIXED delivery rate (owner rule — same as ProductCard);
+  // a delivery-hidden buyer sees their pickup price, a buyer with both rates hidden
+  // sees no number at all (admin's customer-wide "no pricing showing" rule)
   const delRate = deliveryUnitPrice(p, currentTier(), "SINGLE");
-  const disc = discountPct(p.locPrice?.mrp ?? p.mrp, delRate);
+  const pickupOff = !!p.pickupHidden;
+  const deliveryOff = !!p.deliveryHidden;
+  const bothHidden = pickupOff && deliveryOff;
+  const dealActive = p.isDeal && !!p.dealPrice && p.dealPrice > 0;
+  const headline = bothHidden ? 0 : deliveryOff ? (dealActive ? (p.dealPrice ?? piecePriceOf(p, currentTier())) : piecePriceOf(p, currentTier())) : delRate;
+  const disc = bothHidden ? 0 : discountPct(p.locPrice?.mrp ?? p.mrp, headline);
   return (
     <div className="flex w-[240px] shrink-0 flex-col overflow-hidden rounded-xl border bg-white transition hover:shadow-md">
       <Link href={p.slug ? `/product/${p.slug}` : "#"} className="relative block aspect-square w-full overflow-hidden bg-gray-50">
@@ -273,18 +307,27 @@ export function ProductCardMini({ p }: { p: DProduct }) {
         </Link>
         <div className="mt-auto flex items-center justify-between pt-1.5">
           <div>
-            <span className="text-base font-extrabold text-gray-900">{formatINR(delRate)}</span>
-            {(p.locPrice?.mrp ?? p.mrp) > delRate && <span className="ml-1 text-[11px] text-gray-400 line-through">{formatINR(p.locPrice?.mrp ?? p.mrp)}</span>}
+            {!bothHidden ? (
+              <>
+                <span className="text-base font-extrabold text-gray-900">{formatINR(headline)}</span>
+                {(p.locPrice?.mrp ?? p.mrp) > headline && <span className="ml-1 text-[11px] text-gray-400 line-through">{formatINR(p.locPrice?.mrp ?? p.mrp)}</span>}
+              </>
+            ) : (
+              <span className="text-[11px] font-bold text-gray-700">Prices on request</span>
+            )}
           </div>
           <button
             onClick={() => {
               addItem(toCartItem(p, "SINGLE"), 1);
               toast.success(`Added ${p.name}`);
             }}
+            disabled={bothHidden}
             aria-label={`Add ${p.name}`}
-            className="rounded-md bg-black px-2 py-1 text-[10px] font-bold uppercase text-yellow-400"
+            className={`rounded-md px-2 py-1 text-[10px] font-bold uppercase ${
+              bothHidden ? "cursor-not-allowed bg-gray-300 text-gray-600" : "bg-black text-yellow-400"
+            }`}
           >
-            Add
+            {bothHidden ? "Call" : "Add"}
           </button>
         </div>
       </div>

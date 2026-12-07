@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { customerFromReq } from "@/lib/customer-auth";
 import { rankWarehouses, warehouseForNearbyCities } from "@/lib/geo";
-import { GUEST_TIER, customerRuleSwap, isTierSource, locationPriceFor } from "@/lib/pricing";
+import { GUEST_TIER, customerRuleSwap, isHiddenSource, isTierSource, locationPriceFor } from "@/lib/pricing";
 import { beltOfLocation, servingWarehouseFor } from "@/lib/maharashtra";
 
 export const dynamic = "force-dynamic";
@@ -304,6 +304,17 @@ export async function GET(req: NextRequest) {
       if (!ov) continue;
       if (ov.pickup && ov.pickup > 0) (row as unknown as Record<string, unknown>)[buyerTier] = ov.pickup;
       if (ov.delivery && ov.delivery > 0) row.deliveryRate = ov.delivery;
+    }
+  }
+
+  // HIDDEN RATE MODES — "no pickup pricing showing" / "no delivery pricing showing".
+  // The admin can switch an entire rate OFF for this buyer (all brands & products):
+  // every payload row gets an explicit flag, cards / detail / cart / checkout render
+  // that rate as if it never existed, and /api/orders refuses orders in that mode.
+  if (isHiddenSource(custPickupSource) || isHiddenSource(custDeliverySource)) {
+    for (const row of safe) {
+      if (isHiddenSource(custPickupSource)) (row as unknown as Record<string, unknown>).pickupHidden = true;
+      if (isHiddenSource(custDeliverySource)) (row as unknown as Record<string, unknown>).deliveryHidden = true;
     }
   }
 

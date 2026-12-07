@@ -106,10 +106,42 @@ if (pinless) {
   check("F1 /api/products?id= personalized", status === 200 && hit.tier4 === want.tier4 && hit.deliveryRate === want.deliveryRate, `${hit.tier4}/${hit.deliveryRate} vs ${want.tier4}/${want.deliveryRate}`);
 }
 
+// H) HIDDEN RATE MODES — "no pickup pricing showing" / "no delivery pricing showing"
+({ status, d } = await jf("/api/admin/crud/customers", { method: "PATCH", body: { id: cidA, pickupSource: "hidden", deliverySource: "hidden" } }, AH));
+check("H1 both rates hidden saved", status === 200 && d.row?.pickupSource === "hidden" && d.row?.deliverySource === "hidden", JSON.stringify(d).slice(0, 150));
+
+({ status, d } = await jf("/api/products?page=1&limit=24", {}, CH));
+const prodsH = d.products || [];
+check("H2 payload flags pickupHidden+deliveryHidden on every row", prodsH.length > 5 && prodsH.every((p) => p.pickupHidden === true && p.deliveryHidden === true), `rows=${prodsH.length} flagged=${prodsH.filter((p) => p.pickupHidden && p.deliveryHidden).length}`);
+
+// /me exposes the booleans that gate the cart + checkout fulfillment toggles
+({ status, d } = await jf("/api/auth/me", {}, CH));
+check("H3 /me pickupHidden+deliveryHidden true", status === 200 && d.customer?.pickupHidden === true && d.customer?.deliveryHidden === true, JSON.stringify(d.customer || d).slice(0, 150));
+
+// orders in a hidden mode are refused server-side (no order is created)
+({ status, d } = await jf("/api/admin/crud/warehouses", {}, AH));
+const whId = (d.rows || []).find((w) => w.active !== false)?.id || (d.rows || [])[0]?.id;
+({ status, d } = await jf("/api/orders", { method: "POST", body: { customerName: "Karan", phone: "8669141645", paymentMethod: "UPI", fulfillment: "PICKUP", pickupWarehouseId: whId || "", items: [{ id: prodsH[0]?.id, unitType: "SINGLE", qty: 1 }] } }, CH));
+check("H4 PICKUP order refused while hidden", status === 400 && /not available/i.test(d.error || ""), `${status} ${JSON.stringify(d).slice(0, 150)}`);
+({ status, d } = await jf("/api/orders", { method: "POST", body: { customerName: "Karan", phone: "8669141645", paymentMethod: "UPI", fulfillment: "DELIVERY", addressLine: "Test Street 12", city: "Pune", pincode: "411001", items: [{ id: prodsH[0]?.id, unitType: "SINGLE", qty: 1 }] } }, CH));
+check("H5 DELIVERY order refused while hidden", status === 400 && /not available/i.test(d.error || ""), `${status} ${JSON.stringify(d).slice(0, 150)}`);
+
+// single-product fetch (the detail buy box's personalized payload) carries the flags too
+({ status, d } = await jf(`/api/products?id=${prodsH[0]?.id}`, {}, CH));
+const hitH = (d.products || [])[0];
+check("H6 single fetch flags", status === 200 && hitH?.pickupHidden === true && hitH?.deliveryHidden === true, JSON.stringify(hitH || d).slice(0, 120));
+
+// control buyer B still sees BOTH rates — no hidden flags anywhere
+({ status, d } = await jf("/api/products?page=1&limit=10", {}, { "x-customer-token": tokB }));
+const prodsB2 = d.products || [];
+check("H7 control buyer has no hidden flags", prodsB2.length > 0 && prodsB2.every((p) => !p.pickupHidden && !p.deliveryHidden), `rows=${prodsB2.length} flagged=${prodsB2.filter((p) => p.pickupHidden || p.deliveryHidden).length}`);
+
 // G) cleanup — remove pin, reset rule
 await jf(`/api/admin/customers/${cidA}/product-prices?productId=${prod0.id}`, { method: "DELETE" }, AH);
 ({ status, d } = await jf("/api/admin/crud/customers", { method: "PATCH", body: { id: cidA, pickupSource: "", deliverySource: "" } }, AH));
 check("G1 cleanup (pin removed, rule reset)", status === 200 && d.row?.pickupSource === "", JSON.stringify(d).slice(0, 100));
+({ status, d } = await jf("/api/products?page=1&limit=10", {}, CH));
+check("G2 reset clears hidden flags", status === 200 && (d.products || []).every((p) => !p.pickupHidden && !p.deliveryHidden), `${status} flagged=${(d.products || []).filter((p) => p.pickupHidden || p.deliveryHidden).length}`);
 
 console.log("\n" + (fails.length ? `FAILURES: ${fails.join(", ")}` : "ALL PASS"));
 process.exit(fails.length ? 1 : 0);

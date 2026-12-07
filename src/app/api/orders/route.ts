@@ -12,7 +12,7 @@ import { db } from "@/lib/db";
 import { customerFromReq } from "@/lib/customer-auth";
 import { smsTemplates } from "@/lib/sms";
 import { notifyCustomer } from "@/lib/whatsapp";
-import { GUEST_TIER, customerRuleSwap, piecesForUnit, unitPriceForLine, round2, isFulfillment, type Fulfillment } from "@/lib/pricing";
+import { GUEST_TIER, customerRuleSwap, isHiddenSource, piecesForUnit, unitPriceForLine, round2, isFulfillment, type Fulfillment } from "@/lib/pricing";
 import { beltOfLocation, servingWarehouseFor } from "@/lib/maharashtra";
 
 export const dynamic = "force-dynamic";
@@ -106,7 +106,12 @@ export async function POST(req: NextRequest) {
         { status: 401 },
       );
     }
-    const cust = await db.customer.findUnique({ where: { id: customerId } });
+    // Explicit select — this fetch must not read the pricing-rule columns (a
+    // deploy→schema-sync window would otherwise 500 every checkout).
+    const cust = await db.customer.findUnique({
+      where: { id: customerId },
+      select: { status: true, tier: true, customerType: true },
+    });
     if (!cust) {
       return NextResponse.json(
         { error: "Your session has expired — please login again", code: "AUTH_REQUIRED" },
@@ -142,6 +147,25 @@ export async function POST(req: NextRequest) {
       custPickupSource = src?.pickupSource || "";
       custDeliverySource = src?.deliverySource || "";
     } catch { /* pre-schema-sync window → default rules */ }
+
+    // HIDDEN RATE MODES — the admin switched a rate OFF for this buyer ("no pickup
+    // pricing showing" / "no delivery pricing showing"): the storefront hides that
+    // option everywhere, and this API refuses orders in the hidden mode so a stale
+    // client can never bill a price this buyer was never shown.
+    if (
+      (fulfillment === "PICKUP" && isHiddenSource(custPickupSource)) ||
+      (fulfillment === "DELIVERY" && isHiddenSource(custDeliverySource))
+    ) {
+      return NextResponse.json(
+        {
+          error: fulfillment === "PICKUP"
+            ? "Pickup ordering is not available on your account — please contact your salesman."
+            : "Delivery ordering is not available on your account — please contact your salesman.",
+          code: "FULFILLMENT_HIDDEN",
+        },
+        { status: 400 },
+      );
+    }
 
     const ids = d.items.map((i) => i.id);
     const products = await db.product.findMany({

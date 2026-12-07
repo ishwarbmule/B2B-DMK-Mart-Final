@@ -749,6 +749,7 @@ export function CustomersModule({ token }: { token: string }) {
                                     {["tier1", "tier2", "tier3", "tier4", "tier5"].map((t) => (
                                       <option key={t} value={t}>Custom — {t.toUpperCase()} prices on ALL products</option>
                                     ))}
+                                    <option value="hidden">Hidden — NO pickup prices anywhere (cards · product page · cart)</option>
                                   </select>
                                 </div>
                                 <div>
@@ -763,11 +764,13 @@ export function CustomersModule({ token }: { token: string }) {
                                     {["tier1", "tier2", "tier3", "tier4", "tier5"].map((t) => (
                                       <option key={t} value={t}>Custom — {t.toUpperCase()} prices on ALL products</option>
                                     ))}
+                                    <option value="hidden">Hidden — NO delivery prices anywhere (cards · product page · cart)</option>
                                   </select>
                                 </div>
                               </div>
                               <p className="mt-1.5 text-[10px] leading-snug text-gray-400">
                                 Saved with the Save button below. A product with no price in the chosen slab keeps its normal price there — a product pin below still wins over these.
+                                <b className="text-gray-600">Hidden</b> removes that rate everywhere for this customer — product cards drop the row, the product page loses that option, cart &amp; checkout hide it, and orders in that mode are refused. Pick <b className="text-gray-600">Hidden</b> on both to show no prices at all (“pricing on request”).
                               </p>
                             </div>
                             {/* per-product search + pick */}
