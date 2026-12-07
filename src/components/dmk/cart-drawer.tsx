@@ -11,6 +11,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { QtyInput } from "./product-card";
 import { useCatalog } from "./site-header-v2";
+import { useCustomerSession } from "@/lib/customer-client";
 
 const UNIT_BADGE: Record<UnitType, { label: string; cls: string }> = {
   SINGLE: { label: "Piece", cls: "bg-gray-100 text-gray-700" },
@@ -36,17 +37,40 @@ export function CartDrawer({ onCheckout }: { onCheckout: (couponCode: string, co
   const [appliedCode, setAppliedCode] = useState("");
   const [checking, setChecking] = useState(false);
 
+  // HIDDEN RATE MODES — "no pickup pricing showing" / "no delivery pricing showing".
+  // The admin can switch an entire rate off for this buyer (all brands & products):
+  // the hidden option vanishes from the fulfillment toggle, a persisted selection of
+  // the hidden mode falls back to the rate this buyer CAN see, and if BOTH rates are
+  // hidden the cart shows "Pricing on request" and checkout is blocked (the orders
+  // API refuses those orders too).
+  const customer = useCustomerSession((s) => s.customer);
+  const pickupOff = !!customer?.pickupHidden;
+  const deliveryOff = !!customer?.deliveryHidden;
+  const bothHidden = pickupOff && deliveryOff;
+  useEffect(() => {
+    if (!hydrated || bothHidden) return;
+    if (fulfillment === "PICKUP" && pickupOff && !deliveryOff) setFulfillment("DELIVERY");
+    else if (fulfillment === "DELIVERY" && deliveryOff && !pickupOff) setFulfillment("PICKUP");
+  }, [hydrated, fulfillment, pickupOff, deliveryOff, bothHidden, setFulfillment]);
+
   if (!hydrated) return null;
   const t = cartTotals(items, fulfillment);
   const totalPieces = items.reduce((n, i) => n + piecesPerUnit(i) * i.qty, 0);
 
-  /* fulfillment toggle — always visible, one mode is always set; rates/charges/totals follow it */
-  const modeToggle = (
-    <div className="grid grid-cols-2 gap-2">
+  /* fulfillment toggle — the modes this buyer can actually see; rates/charges/totals follow it.
+     A rate the admin hid for this buyer ("no pickup pricing showing" etc.) never renders, and
+     with BOTH rates hidden the cart switches to a "pricing on request" notice with checkout blocked. */
+  const modeToggle = bothHidden ? (
+    <div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-3 text-center">
+      <p className="text-[12px] font-black text-gray-900">Pricing on request</p>
+      <p className="mt-0.5 text-[10px] leading-snug text-gray-500">Pickup and delivery pricing are not shown on your account — contact us and we will take your order.</p>
+    </div>
+  ) : (
+    <div className={`grid gap-2 ${pickupOff || deliveryOff ? "grid-cols-1" : "grid-cols-2"}`}>
       {([
         { mode: "PICKUP" as Fulfillment, icon: Store, title: "Pickup", sub: "Pack rates · no delivery fee" },
         { mode: "DELIVERY" as Fulfillment, icon: Truck, title: "Delivery", sub: "Piece rates · delivery charges applied" },
-      ]).map(({ mode, icon: Icon, title, sub }) => {
+      ]).filter(({ mode }) => (mode === "PICKUP" ? !pickupOff : !deliveryOff)).map(({ mode, icon: Icon, title, sub }) => {
         const active = fulfillment === mode;
         return (
           <button
@@ -140,7 +164,7 @@ export function CartDrawer({ onCheckout }: { onCheckout: (couponCode: string, co
                         </div>
                         <p className="line-clamp-1 text-xs font-semibold text-gray-900">{i.name}</p>
                         <p className="text-[10px] text-gray-500">
-                          {piecesPerUnit(i)} pcs × {i.qty} {i.unitType === "SINGLE" ? "pc" : "pack"} · {formatINR(up)}/{i.unitType === "SINGLE" ? "pc" : "pack"}
+                          {piecesPerUnit(i)} pcs × {i.qty} {i.unitType === "SINGLE" ? "pc" : "pack"} · {bothHidden ? "price on request" : `${formatINR(up)}/${i.unitType === "SINGLE" ? "pc" : "pack"}`}
                         </p>
                         <div className="mt-1.5 flex items-center justify-between">
                           <div className="flex items-center rounded-lg bg-yellow-400">
@@ -150,7 +174,7 @@ export function CartDrawer({ onCheckout }: { onCheckout: (couponCode: string, co
                             <button onClick={() => setQty(key, i.qty + 1)} aria-label="Increase" className="flex h-6 w-6 items-center justify-center hover:bg-black/10"><Plus className="h-3 w-3" /></button>
                           </div>
                           <div className="text-right">
-                            <p className="text-sm font-black text-gray-900">{formatINR(Math.round(up * i.qty * 100) / 100)}</p>
+                            <p className="text-sm font-black text-gray-900">{bothHidden ? "—" : formatINR(Math.round(up * i.qty * 100) / 100)}</p>
                             <button onClick={() => remove(key)} className="flex items-center gap-0.5 text-[10px] text-red-500 hover:underline">
                               <Trash2 className="h-3 w-3" /> Remove
                             </button>
@@ -200,7 +224,7 @@ export function CartDrawer({ onCheckout }: { onCheckout: (couponCode: string, co
               <div className="rounded-xl border bg-white p-3">
                 <div className="flex items-center justify-between">
                   <span className="text-base font-black text-gray-900">Total Amount</span>
-                  <span className="text-xl font-black tabular-nums text-gray-900">{formatINR(t.grandTotal)}</span>
+                  <span className="text-xl font-black tabular-nums text-gray-900">{bothHidden ? "—" : formatINR(t.grandTotal)}</span>
                 </div>
                 <p className="mt-0.5 text-[10px] font-semibold text-gray-400">{t.totalLines} line{t.totalLines !== 1 ? "s" : ""} · {totalPieces} pcs — final invoice as per pickup / delivery selection</p>
               </div>
@@ -233,6 +257,10 @@ export function CartDrawer({ onCheckout }: { onCheckout: (couponCode: string, co
               )}
               <button
                 onClick={() => {
+                  if (bothHidden) {
+                    toast.error("Pricing on request — please contact us to place this order");
+                    return;
+                  }
                   if (salespersons.length > 0 && !salesman) {
                     toast.error("Please select a salesman to proceed to checkout");
                     return;
@@ -241,7 +269,7 @@ export function CartDrawer({ onCheckout }: { onCheckout: (couponCode: string, co
                   onCheckout(couponDisc > 0 ? appliedCode : "", couponDisc);
                 }}
                 className={`flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-bold uppercase tracking-wide transition ${
-                  salespersons.length > 0 && !salesman
+                  bothHidden || (salespersons.length > 0 && !salesman)
                     ? "cursor-not-allowed bg-gray-400 text-white"
                     : "bg-black text-yellow-400 hover:bg-gray-800"
                 }`}

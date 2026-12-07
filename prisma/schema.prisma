@@ -197,10 +197,11 @@ model Customer {
   // not ownership). "[]" = no restriction — the customer sees EVERY brand.
   visibleBrands      String    @default("[]")
   // CUSTOMER-WIDE PRICE AUTHORITY — the admin may point this buyer's pricing at a
-  // different column for EVERY product of EVERY brand ("" = the owner's default
-  // two-rule pricing). Per-product pins (CustomerProductPrice) still win on top.
-  pickupSource       String    @default("") // "" = buyer's own tier column | "tier1".."tier5" = that slab column
-  deliverySource     String    @default("") // "" = fixed delivery-rate column | "tier1".."tier5" | "pickup" = buyer's pickup price
+  // different column for EVERY product of EVERY brand, or switch a rate OFF entirely
+  // ("" = the owner's default two-rule pricing). Per-product pins
+  // (CustomerProductPrice) still win on top.
+  pickupSource       String    @default("") // "" = buyer's own tier column | "tier1".."tier5" = that slab column | "hidden" = NO pickup prices anywhere for this buyer
+  deliverySource     String    @default("") // "" = fixed delivery-rate column | "tier1".."tier5" | "pickup" = buyer's pickup price | "hidden" = NO delivery prices anywhere for this buyer
   // per-product price authority rows (CustomerProductPrice) — admin-override pickup/delivery
   priceOverrides     CustomerProductPrice[]
   orders             Int       @default(0)

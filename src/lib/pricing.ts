@@ -153,12 +153,15 @@ export const isFulfillment = (v: unknown): v is Fulfillment => v === "PICKUP" ||
 
 /* ── CUSTOMER-WIDE PRICE AUTHORITY (all brands · all products) ────────────────
  * The admin may point ONE customer's pricing at a different price column for
- * EVERY product of EVERY brand:
+ * EVERY product of EVERY brand — or drop a rate off this buyer's UI entirely:
  *   pickup source   "" = the buyer's own tier column (owner rule)
  *                   | "tier1".."tier5" — that slab column, every product
+ *                   | "hidden" — NO pickup pricing anywhere for this buyer
+ *                     (cards, detail, cart, checkout) and pickup orders refused
  *   delivery source "" = the fixed delivery-rate column (owner rule)
  *                   | "tier1".."tier5" — that slab column as the delivery rate
  *                   | "pickup" — this buyer's pickup piece price
+ *                   | "hidden" — NO delivery pricing anywhere for this buyer
  * A 0 in the chosen column means "keep the default there" (the engine's
  * dealerPrice fallback keeps the line off ₹0). Per-product pins
  * (CustomerProductPrice) are applied ON TOP and win over these rules —
@@ -167,6 +170,13 @@ export type TierSource = "tier1" | "tier2" | "tier3" | "tier4" | "tier5";
 
 export const isTierSource = (v: unknown): v is TierSource =>
   v === "tier1" || v === "tier2" || v === "tier3" || v === "tier4" || v === "tier5";
+
+/** "hidden" source — the admin switched this rate OFF for the buyer: no price
+ *  shown anywhere (cards, detail, cart, checkout) and orders in that mode are
+ *  refused server-side (customerRuleSwap ignores it — staff sales tools keep
+ *  default pricing, they see prices regardless). */
+export const PRICE_HIDDEN = "hidden";
+export const isHiddenSource = (v: unknown): v is "hidden" => v === PRICE_HIDDEN;
 
 /** Column values to swap into a buyer payload / re-price for one product under
  *  this customer's wide rules. Undefined = leave the default value in place. */

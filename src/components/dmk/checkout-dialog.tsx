@@ -84,6 +84,21 @@ export function CheckoutDialog({ open, onOpenChange, couponCode = "", couponDisc
     }
   }, [open, sessionLoaded, customer, cartFulfillment, warehouses]);
 
+  // HIDDEN RATE MODES — "no pickup pricing showing" / "no delivery pricing showing".
+  // The admin can switch an entire rate off for this buyer (all brands & products):
+  // that option never renders in the mode step, and once the session (and its pricing
+  // authority) is loaded a persisted selection of the hidden mode falls back to the
+  // rate this buyer CAN see — cart store corrected too so drawer and dialog agree.
+  // With BOTH rates hidden the mode step shows a "pricing on request" notice.
+  const pickupOff = !!customer?.pickupHidden;
+  const deliveryOff = !!customer?.deliveryHidden;
+  const bothHidden = pickupOff && deliveryOff;
+  useEffect(() => {
+    if (!open || !sessionLoaded || bothHidden) return;
+    if (fulfillment === "PICKUP" && pickupOff && !deliveryOff) { setFulfillment("DELIVERY"); setCartFulfillment("DELIVERY"); }
+    else if (fulfillment === "DELIVERY" && deliveryOff && !pickupOff) { setFulfillment("PICKUP"); setCartFulfillment("PICKUP"); }
+  }, [open, sessionLoaded, fulfillment, pickupOff, deliveryOff, bothHidden, setCartFulfillment]);
+
   // Login gate → /account with a return path that re-opens checkout after login
   // (only computed on the client, at gate-render time — never during SSR)
   const loginNextHref = useMemo(() => {
@@ -272,68 +287,81 @@ export function CheckoutDialog({ open, onOpenChange, couponCode = "", couponDisc
         {/* ── FULFILLMENT POPUP ── */}
         {step === "mode" && (
           <div className="space-y-3 p-5">
-            <button
-              onClick={() => { setFulfillment("PICKUP"); setPickupWh(homeWhId || warehouses[0]?.id || ""); setCartFulfillment("PICKUP"); }}
-              className={`flex w-full items-start justify-between rounded-2xl border-2 p-4 text-left transition ${
-                fulfillment === "PICKUP" ? "border-yellow-400 bg-yellow-50" : "border-gray-200 hover:border-gray-300"
-              }`}
-            >
-              <span className="flex min-w-0 gap-3">
-                <Store className="mt-0.5 h-5 w-5 shrink-0 text-yellow-600" />
-                <span className="min-w-0">
-                  <span className="block text-sm font-black text-gray-900">Pick up from warehouse</span>
-                  <span className="block text-[11px] text-gray-500">Pack rates · no delivery fee · collect from your nearest warehouse</span>
-                </span>
-              </span>
-              {/* reserved 20px check slot — text geometry identical whether selected or not,
-                  so the title/rates never reflow when the user toggles an option */}
-              <span className="flex h-5 w-5 shrink-0 items-center justify-start">
-                {fulfillment === "PICKUP" && <BadgeCheck className="h-5 w-5 text-yellow-500" />}
-              </span>
-            </button>
-            <button
-              onClick={() => { setFulfillment("DELIVERY"); setCartFulfillment("DELIVERY"); }}
-              className={`flex w-full items-start justify-between rounded-2xl border-2 p-4 text-left transition ${
-                fulfillment === "DELIVERY" ? "border-yellow-400 bg-yellow-50" : "border-gray-200 hover:border-gray-300"
-              }`}
-            >
-              <span className="flex min-w-0 gap-3">
-                <Truck className="mt-0.5 h-5 w-5 shrink-0 text-gray-600" />
-                <span className="min-w-0">
-                  <span className="block text-sm font-black text-gray-900">Get it delivered</span>
-                  <span className="block text-[11px] text-gray-500">Single piece prices · to your shop address · flat ₹250 delivery</span>
-                </span>
-              </span>
-              <span className="flex h-5 w-5 shrink-0 items-center justify-start">
-                {fulfillment === "DELIVERY" && <BadgeCheck className="h-5 w-5 text-yellow-500" />}
-              </span>
-            </button>
-
-            {fulfillment === "PICKUP" && (
-              <div className="rounded-2xl border bg-white p-3">
-                <p className="mb-1.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-gray-500">
-                  <MapPin className="h-3.5 w-3.5" /> Pickup point — your warehouse
-                </p>
-                {chosenWh ? (
-                  <p className="flex items-center gap-1.5 text-sm font-bold text-gray-900">
-                    <BadgeCheck className="h-4 w-4 shrink-0 text-yellow-500" /> {chosenWh.name}
-                    {chosenWh.city && <span className="text-[11px] font-normal text-gray-400">· {chosenWh.city}</span>}
-                  </p>
-                ) : (
-                  <p className="text-xs text-gray-400">Loading your warehouse…</p>
-                )}
-                <p className="mt-1 text-[11px] leading-snug text-gray-400">
-                  You picked this location at sign-in — the cart never asks again. Need a different one? Use “Change warehouse” in the account menu.
-                </p>
+            {bothHidden ? (
+              <div className="rounded-2xl border border-dashed border-gray-300 bg-gray-50 p-4 text-center">
+                <p className="text-sm font-black text-gray-900">Pricing on request</p>
+                <p className="mt-1 text-[11px] leading-snug text-gray-500">Pickup and delivery pricing are not shown on your account — contact us and we will take your order.</p>
               </div>
-            )}
+            ) : (
+              <>
+                {!pickupOff && (
+                  <button
+                    onClick={() => { setFulfillment("PICKUP"); setPickupWh(homeWhId || warehouses[0]?.id || ""); setCartFulfillment("PICKUP"); }}
+                    className={`flex w-full items-start justify-between rounded-2xl border-2 p-4 text-left transition ${
+                      fulfillment === "PICKUP" ? "border-yellow-400 bg-yellow-50" : "border-gray-200 hover:border-gray-300"
+                    }`}
+                  >
+                    <span className="flex min-w-0 gap-3">
+                      <Store className="mt-0.5 h-5 w-5 shrink-0 text-yellow-600" />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-black text-gray-900">Pick up from warehouse</span>
+                        <span className="block text-[11px] text-gray-500">Pack rates · no delivery fee · collect from your nearest warehouse</span>
+                      </span>
+                    </span>
+                    {/* reserved 20px check slot — text geometry identical whether selected or not,
+                        so the title/rates never reflow when the user toggles an option */}
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-start">
+                      {fulfillment === "PICKUP" && <BadgeCheck className="h-5 w-5 text-yellow-500" />}
+                    </span>
+                  </button>
+                )}
+                {!deliveryOff && (
+                  <button
+                    onClick={() => { setFulfillment("DELIVERY"); setCartFulfillment("DELIVERY"); }}
+                    className={`flex w-full items-start justify-between rounded-2xl border-2 p-4 text-left transition ${
+                      fulfillment === "DELIVERY" ? "border-yellow-400 bg-yellow-50" : "border-gray-200 hover:border-gray-300"
+                    }`}
+                  >
+                    <span className="flex min-w-0 gap-3">
+                      <Truck className="mt-0.5 h-5 w-5 shrink-0 text-gray-600" />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-black text-gray-900">Get it delivered</span>
+                        <span className="block text-[11px] text-gray-500">Single piece prices · to your shop address · flat ₹250 delivery</span>
+                      </span>
+                    </span>
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-start">
+                      {fulfillment === "DELIVERY" && <BadgeCheck className="h-5 w-5 text-yellow-500" />}
+                    </span>
+                  </button>
+                )}
 
-            <button
-              onClick={() => setStep(fulfillment === "PICKUP" ? "pay" : "address")}
-              className="w-full rounded-xl bg-black py-3 text-sm font-bold uppercase tracking-wide text-yellow-400 hover:bg-gray-800"
-            >
-              Continue — {fulfillment === "PICKUP" ? "pack pickup rates" : "single piece delivery prices"}
-            </button>
+                {fulfillment === "PICKUP" && (
+                  <div className="rounded-2xl border bg-white p-3">
+                    <p className="mb-1.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-gray-500">
+                      <MapPin className="h-3.5 w-3.5" /> Pickup point — your warehouse
+                    </p>
+                    {chosenWh ? (
+                      <p className="flex items-center gap-1.5 text-sm font-bold text-gray-900">
+                        <BadgeCheck className="h-4 w-4 shrink-0 text-yellow-500" /> {chosenWh.name}
+                        {chosenWh.city && <span className="text-[11px] font-normal text-gray-400">· {chosenWh.city}</span>}
+                      </p>
+                    ) : (
+                      <p className="text-xs text-gray-400">Loading your warehouse…</p>
+                    )}
+                    <p className="mt-1 text-[11px] leading-snug text-gray-400">
+                      You picked this location at sign-in — the cart never asks again. Need a different one? Use “Change warehouse” in the account menu.
+                    </p>
+                  </div>
+                )}
+
+                <button
+                  onClick={() => setStep(fulfillment === "PICKUP" ? "pay" : "address")}
+                  className="w-full rounded-xl bg-black py-3 text-sm font-bold uppercase tracking-wide text-yellow-400 hover:bg-gray-800"
+                >
+                  Continue — {fulfillment === "PICKUP" ? "pack pickup rates" : "single piece delivery prices"}
+                </button>
+              </>
+            )}
           </div>
         )}
 

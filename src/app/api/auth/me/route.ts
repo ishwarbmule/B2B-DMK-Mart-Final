@@ -31,7 +31,35 @@ export async function GET(req: NextRequest) {
   const token = req.headers.get("x-customer-token") || "";
   const customerId = customerFromReq(req);
   if (!customerId) return NextResponse.json({ customer: null }, { status: 401 });
-  const customer = await db.customer.findUnique({ where: { id: customerId } });
+  // Explicit select + guarded fetch — the CUSTOMER-WIDE pricing-rule columns
+  // (pickupSource/deliverySource) may not exist in the DB during the deploy→
+  // schema-sync window; /me powers every gated page, so it must never 500 on
+  // them (fallback: both rates visible, the owner's default).
+  type MeCustomer = {
+    id: string; name: string; shopName: string; phone: string; email: string | null;
+    customerType: string; tier: string; status: string; city: string; pincode: string;
+    gstin: string | null; address: string | null; orders: number; totalSpent: number;
+    mustChangePassword: boolean;
+    pickupSource?: string; deliverySource?: string;
+  };
+  const ME_FIELDS = {
+    id: true, name: true, shopName: true, phone: true, email: true, customerType: true,
+    tier: true, status: true, city: true, pincode: true, gstin: true, address: true,
+    orders: true, totalSpent: true, mustChangePassword: true,
+  } as const;
+  let customer: MeCustomer | null = null;
+  let pickupHidden = false;
+  let deliveryHidden = false;
+  try {
+    customer = await db.customer.findUnique({
+      where: { id: customerId },
+      select: { ...ME_FIELDS, pickupSource: true, deliverySource: true },
+    });
+    pickupHidden = customer?.pickupSource === "hidden";
+    deliveryHidden = customer?.deliverySource === "hidden";
+  } catch {
+    customer = await db.customer.findUnique({ where: { id: customerId }, select: ME_FIELDS });
+  }
   if (!customer) return NextResponse.json({ customer: null }, { status: 401 });
 
   const warehouses = await db.warehouse.findMany({
@@ -65,6 +93,12 @@ export async function GET(req: NextRequest) {
       status: customer.status, city: customer.city, pincode: customer.pincode, gstin: customer.gstin,
       address: customer.address, orders: customer.orders, totalSpent: customer.totalSpent,
       mustChangePassword: customer.mustChangePassword,
+      // CUSTOMER-WIDE PRICE AUTHORITY — the admin can switch an entire rate OFF for
+      // this buyer ("no pickup pricing showing" / "no delivery pricing showing").
+      // Cart + checkout read these booleans to hide the fulfillment option and the
+      // cart drawer auto-falls-back to the rate this buyer CAN see.
+      pickupHidden,
+      deliveryHidden,
     },
     nearestWarehouse: nearest
       ? { id: nearest.id, name: nearest.name, city: nearest.city, address: nearest.address, phone: nearest.phone, isDefault: nearest.isDefault }

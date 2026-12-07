@@ -76,11 +76,35 @@ export function ProductDetail({ p, related }: { p: DProduct; related: DProduct[]
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         const hit = d?.products?.[0];
-        if (hit) setLive({ tier1: hit.tier1, tier2: hit.tier2, tier3: hit.tier3, tier4: hit.tier4, tier5: hit.tier5, deliveryRate: hit.deliveryRate, ...(hit.locPrice ? { locPrice: hit.locPrice } : {}) });
+        if (hit) setLive({
+          tier1: hit.tier1, tier2: hit.tier2, tier3: hit.tier3, tier4: hit.tier4, tier5: hit.tier5,
+          deliveryRate: hit.deliveryRate,
+          ...(hit.locPrice ? { locPrice: hit.locPrice } : {}),
+          // HIDDEN RATE MODES — "no pickup pricing showing" / "no delivery pricing
+          // showing": the admin switched a rate off for this buyer (all brands &
+          // products); the matching mode card disappears from this buy box
+          ...(hit.pickupHidden ? { pickupHidden: true } : {}),
+          ...(hit.deliveryHidden ? { deliveryHidden: true } : {}),
+        });
       })
       .catch(() => {});
   }, [p.id]);
   const pp = live ? { ...p, ...live } : p;
+
+  // HIDDEN RATE MODES — "no pickup pricing showing" / "no delivery pricing showing".
+  // The admin can switch an entire rate off for this buyer (all brands & products):
+  // the hidden mode card disappears below, a selection of the hidden mode falls back
+  // to the rate this buyer CAN see, and if BOTH are hidden the page shows
+  // "Prices on request" with ordering disabled (the orders API refuses those too).
+  const sessionCustomer = useCustomerSession((s) => s.customer);
+  const pickupOff = !!pp.pickupHidden || !!sessionCustomer?.pickupHidden;
+  const deliveryOff = !!pp.deliveryHidden || !!sessionCustomer?.deliveryHidden;
+  const bothHidden = pickupOff && deliveryOff;
+  useEffect(() => {
+    if (!hydrated || bothHidden) return;
+    if (cartFulfillment === "PICKUP" && pickupOff && !deliveryOff) pickMode("DELIVERY");
+    else if (cartFulfillment === "DELIVERY" && deliveryOff && !pickupOff) pickMode("PICKUP");
+  }, [hydrated, cartFulfillment, pickupOff, deliveryOff, bothHidden]);
   // related rail — also personalized (same brand via the buyer-scoped API; the
   // ISR fallback only renders if the fetch fails)
   const [rail, setRail] = useState<DProduct[]>(related);
@@ -182,30 +206,49 @@ export function ProductDetail({ p, related }: { p: DProduct; related: DProduct[]
               checkout all follow the selected card. Both cards share the same neutral style;
               only the selected one gets the yellow outline. Stacks vertically on phones,
               side-by-side from sm up; price rows are nowrap + tabular-nums so numbers never
-              wrap mid-digit and both /pc markers sit on the same baseline. */}
-          <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => pickMode("PICKUP")}
-              aria-pressed={mode === "PICKUP"}
-              className={`rounded-2xl border-2 p-3 text-left transition ${mode === "PICKUP" ? "border-yellow-400 bg-yellow-50/70" : "border-gray-200 bg-white hover:border-gray-300"}`}
-            >
-              <p className={`flex items-center gap-1 whitespace-nowrap text-[10px] font-black uppercase tracking-wide ${mode === "PICKUP" ? "text-yellow-700" : "text-gray-500"}`}><Store className="h-3.5 w-3.5 shrink-0" /> Pickup pricing</p>
-              <p className="mt-0.5 flex items-baseline gap-1 whitespace-nowrap tabular-nums text-xl font-black text-gray-900">{formatINR(pickupRate)} <span className="text-[11px] font-semibold text-gray-500">/pc</span></p>
-              <p className="mt-0.5 truncate text-[10px] leading-snug text-gray-500">Pack rate — collect from {chosenWh ? chosenWh.name : "your nearest warehouse"}</p>
-            </button>
-            <button
-              type="button"
-              onClick={() => pickMode("DELIVERY")}
-              aria-pressed={mode === "DELIVERY"}
-              className={`rounded-2xl border-2 p-3 text-left transition ${mode === "DELIVERY" ? "border-yellow-400 bg-yellow-50/70" : "border-gray-200 bg-white hover:border-gray-300"}`}
-            >
-              <p className={`flex items-center gap-1 whitespace-nowrap text-[10px] font-black uppercase tracking-wide ${mode === "DELIVERY" ? "text-yellow-700" : "text-gray-500"}`}><Truck className="h-3.5 w-3.5 shrink-0" /> Delivery pricing</p>
-              <p className="mt-0.5 flex items-baseline gap-1 whitespace-nowrap tabular-nums text-xl font-black text-gray-900">{formatINR(deliveryRate)} <span className="text-[11px] font-semibold text-gray-500">/pc</span></p>
-              <p className="mt-0.5 text-[10px] leading-snug text-gray-500">Single piece price — delivered to your address · flat ₹250</p>
-            </button>
-          </div>
-          <p className="mt-1.5 text-center text-[10px] font-semibold text-gray-400">Tap a card — the price below follows your choice (cart &amp; checkout too)</p>
+              wrap mid-digit and both /pc markers sit on the same baseline.
+              HIDDEN RATE MODES: a rate the admin switched off for this buyer never renders —
+              and if BOTH rates are hidden the buyer sees "Prices on request" (no ordering). */}
+          {bothHidden ? (
+            <div className="mt-4 rounded-2xl border bg-white p-4 text-center">
+              <p className="text-lg font-black text-gray-900">Prices on request</p>
+              <p className="mt-1 text-[11px] leading-snug text-gray-500">Pickup and delivery pricing are not shown on your account — contact us and we will share the price and take your order.</p>
+            </div>
+          ) : (
+            <>
+              <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {!pickupOff && (
+                  <button
+                    type="button"
+                    onClick={() => pickMode("PICKUP")}
+                    aria-pressed={mode === "PICKUP"}
+                    className={`rounded-2xl border-2 p-3 text-left transition ${mode === "PICKUP" ? "border-yellow-400 bg-yellow-50/70" : "border-gray-200 bg-white hover:border-gray-300"}`}
+                  >
+                    <p className={`flex items-center gap-1 whitespace-nowrap text-[10px] font-black uppercase tracking-wide ${mode === "PICKUP" ? "text-yellow-700" : "text-gray-500"}`}><Store className="h-3.5 w-3.5 shrink-0" /> Pickup pricing</p>
+                    <p className="mt-0.5 flex items-baseline gap-1 whitespace-nowrap tabular-nums text-xl font-black text-gray-900">{formatINR(pickupRate)} <span className="text-[11px] font-semibold text-gray-500">/pc</span></p>
+                    <p className="mt-0.5 truncate text-[10px] leading-snug text-gray-500">Pack rate — collect from {chosenWh ? chosenWh.name : "your nearest warehouse"}</p>
+                  </button>
+                )}
+                {!deliveryOff && (
+                  <button
+                    type="button"
+                    onClick={() => pickMode("DELIVERY")}
+                    aria-pressed={mode === "DELIVERY"}
+                    className={`rounded-2xl border-2 p-3 text-left transition ${mode === "DELIVERY" ? "border-yellow-400 bg-yellow-50/70" : "border-gray-200 bg-white hover:border-gray-300"}`}
+                  >
+                    <p className={`flex items-center gap-1 whitespace-nowrap text-[10px] font-black uppercase tracking-wide ${mode === "DELIVERY" ? "text-yellow-700" : "text-gray-500"}`}><Truck className="h-3.5 w-3.5 shrink-0" /> Delivery pricing</p>
+                    <p className="mt-0.5 flex items-baseline gap-1 whitespace-nowrap tabular-nums text-xl font-black text-gray-900">{formatINR(deliveryRate)} <span className="text-[11px] font-semibold text-gray-500">/pc</span></p>
+                    <p className="mt-0.5 text-[10px] leading-snug text-gray-500">Single piece price — delivered to your address · flat ₹250</p>
+                  </button>
+                )}
+              </div>
+              {pickupOff !== deliveryOff && (
+                <p className="mt-1.5 text-center text-[10px] font-semibold text-gray-400">
+                  {deliveryOff ? "Delivery pricing is not available on your account — pickup rates apply" : "Pickup pricing is not available on your account — delivery rates apply"}
+                </p>
+              )}
+            </>
+          )}
 
           {/* pickup-warehouse selector — which godown the buyer collects from */}
           {whs.length > 0 && (
@@ -227,11 +270,18 @@ export function ProductDetail({ p, related }: { p: DProduct; related: DProduct[]
           {/* price block — single price per viewer, no tier/slab wording (owner rule:
               customers must never see tier labels or a tier price table) */}
           <div className="mt-4 flex flex-wrap items-end gap-3 rounded-2xl border bg-white p-4">
-            <div>
-              <p className="text-3xl font-black text-gray-900">{formatINR(up)}</p>
-              <p className="text-[11px] text-gray-500">per piece · {mode === "PICKUP" ? "pickup rate" : "delivery rate"}</p>
-            </div>
-            {p.mrp > up && (
+            {bothHidden ? (
+              <div>
+                <p className="text-2xl font-black text-gray-900">Prices on request</p>
+                <p className="text-[11px] text-gray-500">Contact us — we will share the price for this product</p>
+              </div>
+            ) : (
+              <div>
+                <p className="text-3xl font-black text-gray-900">{formatINR(up)}</p>
+                <p className="text-[11px] text-gray-500">per piece · {mode === "PICKUP" ? "pickup rate" : "delivery rate"}</p>
+              </div>
+            )}
+            {!bothHidden && p.mrp > up && (
               <div className="text-right">
                 <p className="text-base font-semibold text-gray-400 line-through">{formatINR(p.mrp)}</p>
                 <p className="text-[11px] font-bold text-emerald-600">Save {formatINR(p.mrp - up)}</p>
@@ -244,10 +294,20 @@ export function ProductDetail({ p, related }: { p: DProduct; related: DProduct[]
                 <QtyInput value={qty} onCommit={(n) => setQty(Math.max(1, n))} className="w-11 bg-transparent text-center text-sm font-black outline-none" />
                 <button onClick={() => setQty((q2) => q2 + 1)} aria-label="Increase qty" className="flex h-9 w-9 items-center justify-center hover:bg-gray-50"><Plus className="h-4 w-4" /></button>
               </div>
-              <button onClick={() => addNow(false)} className="rounded-lg bg-black px-4 py-2.5 text-xs font-bold uppercase text-yellow-400 hover:bg-gray-800">
+              <button
+                onClick={() => addNow(false)}
+                disabled={bothHidden}
+                title={bothHidden ? "Pricing on request — contact us to order" : undefined}
+                className={`rounded-lg px-4 py-2.5 text-xs font-bold uppercase ${bothHidden ? "cursor-not-allowed bg-gray-300 text-gray-600" : "bg-black text-yellow-400 hover:bg-gray-800"}`}
+              >
                 <ShoppingCart className="mr-1 inline h-4 w-4" /> Add
               </button>
-              <button onClick={() => addNow(true)} className="rounded-lg bg-yellow-400 px-4 py-2.5 text-xs font-black uppercase text-black hover:bg-yellow-300">
+              <button
+                onClick={() => addNow(true)}
+                disabled={bothHidden}
+                title={bothHidden ? "Pricing on request — contact us to order" : undefined}
+                className={`rounded-lg px-4 py-2.5 text-xs font-black uppercase ${bothHidden ? "cursor-not-allowed bg-gray-200 text-gray-500" : "bg-yellow-400 text-black hover:bg-yellow-300"}`}
+              >
                 Buy Now
               </button>
             </div>

@@ -23,6 +23,10 @@ export interface SessionCustomer {
   pincode: string;
   gstin?: string;
   mustChangePassword?: boolean; // migrated accounts — force the set-new-password popup
+  // CUSTOMER-WIDE PRICE AUTHORITY — the admin switched a rate OFF for this buyer:
+  // cart drawer + checkout hide that fulfillment option (orders API also refuses it)
+  pickupHidden?: boolean;
+  deliveryHidden?: boolean;
 }
 
 export interface SessionWarehouse {
