@@ -11,6 +11,7 @@ import { useHydrated } from "@/hooks/use-hydrated";
 import { discountPct, type DProduct } from "@/lib/types";
 import { useCustomerSession, currentTier } from "@/lib/customer-client";
 import { deliveryUnitPrice, type Fulfillment } from "@/lib/pricing";
+import { customerAuthHeaders } from "@/lib/customer-session";
 import { toCartItem, ProductCard, QtyInput, StockDot } from "./product-card";
 
 export function ProductDetail({ p, related }: { p: DProduct; related: DProduct[] }) {
@@ -65,6 +66,32 @@ export function ProductDetail({ p, related }: { p: DProduct; related: DProduct[]
     }
   };
 
+  // PERSONALIZED PRICE SYNC — the ISR shell ships the RAW catalog columns; this
+  // buyer's real payload (tier swaps, the admin's customer-wide pricing rule,
+  // per-product pins) comes from /api/products. Swapping the price columns in
+  // keeps the buy box, add-to-cart and cart lines at exactly the quoted price.
+  const [live, setLive] = useState<Partial<DProduct> | null>(null);
+  useEffect(() => {
+    fetch(`/api/products?id=${p.id}`, { headers: customerAuthHeaders(), cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const hit = d?.products?.[0];
+        if (hit) setLive({ tier1: hit.tier1, tier2: hit.tier2, tier3: hit.tier3, tier4: hit.tier4, tier5: hit.tier5, deliveryRate: hit.deliveryRate, ...(hit.locPrice ? { locPrice: hit.locPrice } : {}) });
+      })
+      .catch(() => {});
+  }, [p.id]);
+  const pp = live ? { ...p, ...live } : p;
+  // related rail — also personalized (same brand via the buyer-scoped API; the
+  // ISR fallback only renders if the fetch fails)
+  const [rail, setRail] = useState<DProduct[]>(related);
+  useEffect(() => {
+    if (!p.brand?.slug) return;
+    fetch(`/api/products?brand=${encodeURIComponent(p.brand.slug)}&limit=12`, { headers: customerAuthHeaders(), cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (Array.isArray(d?.products) && d.products.length) setRail(d.products); })
+      .catch(() => {});
+  }, [p.brand?.slug]);
+
   const gallery: string[] = (() => {
     try {
       const g = JSON.parse((p as { gallery?: string }).gallery || "[]");
@@ -74,12 +101,13 @@ export function ProductDetail({ p, related }: { p: DProduct; related: DProduct[]
     }
   })();
 
-  const unitItem = toCartItem(p, "SINGLE");
+  const unitItem = toCartItem(pp, "SINGLE");
   const up = unitPriceFor(unitItem, mode); // follows the selected pricing card
   const pickupRate = unitPriceFor(unitItem, "PICKUP");
   // DELIVERY rate = the product's FIXED admin delivery-rate column (same for every
   // buyer, never changes with tier) — the rate delivery orders actually bill.
-  const deliveryRate = deliveryUnitPrice(p, currentTier(), "SINGLE");
+  // Personalized: the admin's customer-wide rule / pin for THIS buyer rides in pp.
+  const deliveryRate = deliveryUnitPrice(pp, currentTier(), "SINGLE");
   const lineTotal = Math.round(up * qty * 100) / 100;
   const key = lineKey(p.id, "SINGLE");
   const inCart = hydrated ? items.find((i) => lineKey(i.id, i.unitType) === key)?.qty ?? 0 : 0;
@@ -264,9 +292,9 @@ export function ProductDetail({ p, related }: { p: DProduct; related: DProduct[]
           )}
         </div>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          {related.map((r) => <ProductCard key={r.id} p={r} />)}
+          {rail.map((r) => <ProductCard key={r.id} p={r} />)}
         </div>
-        {related.length === 0 && (
+        {rail.length === 0 && (
           <div className="rounded-xl border border-dashed py-10 text-center text-sm text-gray-400">
             More products from this brand are being added.
           </div>

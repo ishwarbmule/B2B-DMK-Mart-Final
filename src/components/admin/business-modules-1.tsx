@@ -342,6 +342,8 @@ export function CustomersModule({ token }: { token: string }) {
       city: String(c.city ?? ""), pincode: String(c.pincode ?? ""), customerType: String(c.customerType ?? "RETAILER"),
       tier: String(c.tier ?? "tier4"), creditLimit: String(Number(c.creditLimit ?? 0)), creditBalance: String(Number(c.creditBalance ?? 0)),
       status: String(c.status ?? "PENDING"),
+      // CUSTOMER-WIDE PRICE AUTHORITY — "" = normal two-rule pricing
+      pickupSource: String(c.pickupSource ?? ""), deliverySource: String(c.deliverySource ?? ""),
     });
     const lat = Number(c.lat), lng = Number(c.lng);
     setEditPin(c.lat != null && c.lng != null && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng, source: "MAP" } : null);
@@ -366,6 +368,10 @@ export function CustomersModule({ token }: { token: string }) {
         city: editForm.city, pincode: editForm.pincode, customerType: editForm.customerType,
         tier: editForm.tier, creditLimit: Number(editForm.creditLimit) || 0, creditBalance: Number(editForm.creditBalance) || 0,
         status: editForm.status,
+        // CUSTOMER-WIDE PRICE AUTHORITY — pickup/delivery source for ALL brands &
+        // products ("" = normal rules; per-product pins below still win)
+        pickupSource: editForm.pickupSource ?? "",
+        deliverySource: editForm.deliverySource ?? "",
         // BRAND AUTHORITY — the brands this customer may see ("[]" = every brand)
         visibleBrands: JSON.stringify(brandPick),
       };
@@ -719,15 +725,53 @@ export function CustomersModule({ token }: { token: string }) {
                             This customer will see products, categories and brand pages of ONLY these brands — everywhere on the site.
                           </p>
                         </div>
-                        {/* PER-CUSTOMER PRICE AUTHORITY — pin pickup/delivery prices per product */}
+                        {/* PER-CUSTOMER PRICE AUTHORITY — all-products rule + per-product pins */}
                         <div className="md:col-span-3">
                           <label className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-gray-600">
                             <IndianRupee className="h-3.5 w-3.5 text-yellow-600" /> Custom pickup / delivery pricing for this customer
-                            <span className="font-normal text-gray-400">— pin a price on any product; the customer sees only this price</span>
+                            <span className="font-normal text-gray-400">— for ALL brands &amp; products, or pin a single product below</span>
                           </label>
                           <div className="rounded-xl border bg-gray-50/60 p-2.5">
-                            {/* product search + pick */}
-                            <div className="relative">
+                            {/* ALL-BRANDS / ALL-PRODUCTS RULE — one dropdown each, applies to the entire catalog */}
+                            <div className="rounded-lg border border-yellow-200 bg-white p-2.5">
+                              <p className="mb-2 text-[11px] font-bold text-gray-800">
+                                All products pricing <span className="font-normal text-gray-400">— every brand, every product in one pick</span>
+                              </p>
+                              <div className="grid gap-2 sm:grid-cols-2">
+                                <div>
+                                  <label className="mb-1 block text-[10px] font-bold text-gray-500">Pickup pricing (all products)</label>
+                                  <select
+                                    value={editForm.pickupSource ?? ""}
+                                    onChange={(e) => setEditForm((f) => ({ ...f, pickupSource: e.target.value }))}
+                                    className="h-9 w-full rounded-lg border border-gray-200 px-2 text-[13px] outline-none focus:border-yellow-400"
+                                  >
+                                    <option value="">Normal — this customer&apos;s own tier prices</option>
+                                    {["tier1", "tier2", "tier3", "tier4", "tier5"].map((t) => (
+                                      <option key={t} value={t}>Custom — {t.toUpperCase()} prices on ALL products</option>
+                                    ))}
+                                  </select>
+                                </div>
+                                <div>
+                                  <label className="mb-1 block text-[10px] font-bold text-gray-500">Delivery pricing (all products)</label>
+                                  <select
+                                    value={editForm.deliverySource ?? ""}
+                                    onChange={(e) => setEditForm((f) => ({ ...f, deliverySource: e.target.value }))}
+                                    className="h-9 w-full rounded-lg border border-gray-200 px-2 text-[13px] outline-none focus:border-yellow-400"
+                                  >
+                                    <option value="">Normal — fixed delivery rates</option>
+                                    <option value="pickup">Custom — same as this customer&apos;s pickup price</option>
+                                    {["tier1", "tier2", "tier3", "tier4", "tier5"].map((t) => (
+                                      <option key={t} value={t}>Custom — {t.toUpperCase()} prices on ALL products</option>
+                                    ))}
+                                  </select>
+                                </div>
+                              </div>
+                              <p className="mt-1.5 text-[10px] leading-snug text-gray-400">
+                                Saved with the Save button below. A product with no price in the chosen slab keeps its normal price there — a product pin below still wins over these.
+                              </p>
+                            </div>
+                            {/* per-product search + pick */}
+                            <div className="relative mt-2">
                               <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
                               <input
                                 value={ovSearch}

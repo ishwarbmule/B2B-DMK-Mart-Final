@@ -11,7 +11,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { staffIdentity } from "@/lib/staff-auth";
-import { piecesForUnit, unitPriceForLine, round2, isFulfillment, type Fulfillment } from "@/lib/pricing";
+import { piecesForUnit, unitPriceForLine, round2, isFulfillment, customerRuleSwap, type Fulfillment } from "@/lib/pricing";
 
 export const dynamic = "force-dynamic";
 
@@ -117,6 +117,20 @@ export async function POST(req: NextRequest) {
 
     // products + tier pricing (same engine as web checkout)
     const priceTier = cust.status === "APPROVED" ? cust.tier : "tier2"; // logged-in B2B baseline
+    // CUSTOMER-WIDE PRICE AUTHORITY — the admin may point this buyer's pickup
+    // and/or delivery pricing at a different column for ALL brands & products
+    // ("" = the owner's default two-rule pricing). Guarded fetch: a pre-
+    // schema-sync window (columns missing) degrades to the default rules.
+    let custPickupSource = "";
+    let custDeliverySource = "";
+    try {
+      const src = await db.customer.findUnique({
+        where: { id: cust.id },
+        select: { pickupSource: true, deliverySource: true },
+      });
+      custPickupSource = src?.pickupSource || "";
+      custDeliverySource = src?.deliverySource || "";
+    } catch { /* pre-schema-sync window → default rules */ }
     const ids = d.items.map((i) => i.id);
     const products = await db.product.findMany({ where: { id: { in: ids }, active: true } });
     const map = new Map(products.map((p) => [p.id, p]));
@@ -140,11 +154,20 @@ export async function POST(req: NextRequest) {
       const ppu = piecesForUnit(it.unitType, p.packQty, p.piecesPerBox);
       // OWNER RULES (lib/pricing.ts): PICKUP → the buyer's own tier column ·
       // DELIVERY → the product's FIXED delivery-rate column (never changes with tier)
-      // — unless the admin pinned a price for THIS buyer on THIS product.
+      // — then the CUSTOMER-WIDE rule (all brands & products) if the admin set one,
+      // then the per-product pin for THIS buyer (final authority on top).
+      const rule = customerRuleSwap(p, priceTier, custPickupSource, custDeliverySource);
+      const ruled = rule.tierColumn || rule.deliveryRate
+        ? {
+            ...p,
+            ...(rule.tierColumn ? { [priceTier]: rule.tierColumn } : {}),
+            ...(rule.deliveryRate ? { deliveryRate: rule.deliveryRate } : {}),
+          }
+        : p;
       const ov = priceOverrideMap.get(it.id);
       const pp = ov
-        ? { ...p, [priceTier]: ov.pickup ?? (p as unknown as Record<string, number>)[priceTier], deliveryRate: ov.delivery ?? p.deliveryRate }
-        : p;
+        ? { ...ruled, [priceTier]: ov.pickup ?? (ruled as unknown as Record<string, number>)[priceTier], deliveryRate: ov.delivery ?? ruled.deliveryRate }
+        : ruled;
       let unitPrice = unitPriceForLine(pp, priceTier, it.unitType, fulfillment);
       // the admin's per-customer pin is FINAL — beats tiers and deals (per-piece × unit pieces)
       const ovPiece = fulfillment === "PICKUP" ? ov?.pickup : ov?.delivery;

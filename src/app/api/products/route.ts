@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { customerFromReq } from "@/lib/customer-auth";
 import { rankWarehouses, warehouseForNearbyCities } from "@/lib/geo";
-import { GUEST_TIER, locationPriceFor } from "@/lib/pricing";
+import { GUEST_TIER, customerRuleSwap, isTierSource, locationPriceFor } from "@/lib/pricing";
 import { beltOfLocation, servingWarehouseFor } from "@/lib/maharashtra";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +28,13 @@ export async function GET(req: NextRequest) {
 
   const warehouseId = sp.get("warehouseId") || ""; // Task 15: only products stocked at this warehouse
   const allWarehouses = sp.get("allWarehouses") === "1"; // explicit escape hatch
+  // SINGLE-PRODUCT FETCH (id or slug) — the product-detail page's ISR shell ships
+  // raw catalog columns; it refetches THIS buyer's personalized payload (tier
+  // swaps, customer-wide pricing rules, per-product pins) through the same
+  // buyer filters below so the buy box and cart bill exactly what is quoted.
+  const singleId = sp.get("id") || "";
+  const singleSlug = sp.get("slug") || "";
+  const single = Boolean(singleId || singleSlug);
   // BRAND-GROUPED SECTIONS — flag views (Ready to Dispatch / Top Selling, Hot,
   // Deals of the Day, Featured) can fetch the whole section at once so the page
   // can render clean per-company blocks (products of one brand never mix with
@@ -36,6 +43,8 @@ export async function GET(req: NextRequest) {
 
   const where: Record<string, unknown> = {};
   if (!includeInactive) where.active = true;
+  if (singleId) where.id = singleId;
+  else if (singleSlug) where.slug = singleSlug;
   if (q) {
     // word-wise search: EVERY word must match somewhere (name/sku/barcode/brand),
     // in any order — "milk can 10" matches "MILK CAN 10 L" and "can 10 l milk"
@@ -79,19 +88,25 @@ export async function GET(req: NextRequest) {
   let buyerCity: string | null = null;
   let visibleBrandIds: string[] = []; // admin brand authority — "[]" = every brand
   let scopedWarehouseId = ""; // the godown whose products THIS buyer browses
+  // CUSTOMER-WIDE PRICE AUTHORITY — the admin may point this buyer's pickup
+  // and/or delivery pricing at a different column for ALL brands & products
+  // ("" = the owner's default two-rule pricing). Missing columns (pre-
+  // schema-sync window) → default rules.
+  let custPickupSource = "";
+  let custDeliverySource = "";
   if (customerId) {
-    let cust: { city: string; pincode: string; tier: string; status: string; visibleBrands: string } | null = null;
+    let cust: { city: string; pincode: string; tier: string; status: string; visibleBrands: string; pickupSource: string; deliverySource: string } | null = null;
     try {
       cust = await db.customer.findUnique({
         where: { id: customerId },
-        select: { city: true, pincode: true, tier: true, status: true, visibleBrands: true },
+        select: { city: true, pincode: true, tier: true, status: true, visibleBrands: true, pickupSource: true, deliverySource: true },
       });
     } catch {
-      // pre-schema-sync window: the column may not exist yet — degrade to unrestricted
+      // pre-schema-sync window: the columns may not exist yet — degrade to unrestricted
       cust = await db.customer.findUnique({
         where: { id: customerId },
         select: { city: true, pincode: true, tier: true, status: true },
-      }).then((c) => (c ? { ...c, visibleBrands: "[]" } : null));
+      }).then((c) => (c ? { ...c, visibleBrands: "[]", pickupSource: "", deliverySource: "" } : null));
     }
     // API-level approval gate: a suspended/pending account's old token must not
     // keep working even if the login page never let them back in
@@ -101,6 +116,8 @@ export async function GET(req: NextRequest) {
     if (cust) {
       buyerTier = /^tier[1-5]$/.test(cust.tier) ? cust.tier : GUEST_TIER;
       buyerCity = cust.city?.trim() || null;
+      custPickupSource = cust.pickupSource || "";
+      custDeliverySource = cust.deliverySource || "";
       // BRAND AUTHORITY — admin picked the brands this customer may see. An empty
       // list means NO restriction (every brand). Applied below as an AND filter so
       // it combines with any brand/category/search filters.
@@ -145,16 +162,18 @@ export async function GET(req: NextRequest) {
   if (!buyerWarehouseName && warehouseId) where.warehouseStocks = { some: { warehouseId, qty: { gt: 0 } } };
   if (!Number.isNaN(minPrice) || !Number.isNaN(maxPrice)) {
     // ACCURATE price filter: match the piece price the buyer actually SEES on the card —
-    // their own slab's rate, with the exact fallback the client pricing engine applies
-    // (tier column 0 → dealerPrice). Filtering raw dealerPrice made results not match prices shown.
+    // their own slab's rate (or the customer-wide pickup rule's column), with the exact
+    // fallback the client pricing engine applies (tier column 0 → dealerPrice).
+    // Filtering raw dealerPrice made results not match prices shown.
+    const filterTier = isTierSource(custPickupSource) ? custPickupSource : buyerTier;
     const range: Record<string, number> = {
       ...(Number.isNaN(minPrice) ? {} : { gte: minPrice }),
       ...(Number.isNaN(maxPrice) ? {} : { lte: maxPrice }),
     };
     const seenPrice = {
       OR: [
-        { [buyerTier]: { gt: 0, ...range } },
-        { AND: [{ [buyerTier]: { lte: 0 } }, { dealerPrice: range }] },
+        { [filterTier]: { gt: 0, ...range } },
+        { AND: [{ [filterTier]: { lte: 0 } }, { dealerPrice: range }] },
       ],
     };
     where.AND = [...((where.AND as unknown[]) ?? []), seenPrice];
@@ -170,8 +189,10 @@ export async function GET(req: NextRequest) {
   // tier column, dealerPrice and deliveryRate empty) would show ₹0 on the cards
   // and bill ₹0 at checkout. ERP sync rows sometimes land before their prices;
   // buyers never see them (an active deal price still counts as a price).
-  // Admin keeps full visibility via all=1.
-  if (!includeInactive) {
+  // Admin keeps full visibility via all=1. SKIPPED for single-product fetches:
+  // an admin-pinned price makes such a product buyable for that one buyer (the
+  // pin swaps the price in below; order routes keep the ₹0 guard).
+  if (!includeInactive && !single) {
     where.AND = [...((where.AND as unknown[]) ?? []), {
       OR: [
         { deliveryRate: { gt: 0 } },
@@ -196,7 +217,7 @@ export async function GET(req: NextRequest) {
     : flagView ? [{ company: "asc" as const }, { name: "asc" as const }]
     : { isTop: "desc" as const };
 
-  const take = flagAll ? 600 : limit;
+  const take = single ? 1 : flagAll ? 600 : limit;
   // per-warehouse availability: when scoped, inStock means "stocked at THIS
   // godown" (powers the green dot honestly per location), not stocked anywhere
   const include = {
@@ -210,7 +231,7 @@ export async function GET(req: NextRequest) {
     db.product.findMany({
       where,
       orderBy,
-      skip: flagAll ? 0 : (page - 1) * limit,
+      skip: single || flagAll ? 0 : (page - 1) * limit,
       take,
       include,
     }),
@@ -263,6 +284,18 @@ export async function GET(req: NextRequest) {
       brand: p.brand, topId: p.topId, midId: p.midId, endId: p.endId, createdAt: p.createdAt,
     };
   });
+  // CUSTOMER-WIDE PRICE AUTHORITY — the admin's all-brands/all-products pricing
+  // rule for THIS buyer swaps the payload columns FIRST (the buyer's tier column
+  // becomes the rule's pickup source; the delivery rate becomes the rule's
+  // delivery source). Per-product pins below still win where both exist.
+  if (custPickupSource || custDeliverySource) {
+    for (const row of safe) {
+      const swap = customerRuleSwap(row, buyerTier, custPickupSource, custDeliverySource);
+      if (swap.tierColumn) (row as unknown as Record<string, unknown>)[buyerTier] = swap.tierColumn;
+      if (swap.deliveryRate) row.deliveryRate = swap.deliveryRate;
+    }
+  }
+
   // apply the admin's per-customer overrides AFTER mapping — the buyer's own tier
   // column (pickup source) and the delivery-rate column get the pinned values
   if (overrideMap.size > 0) {

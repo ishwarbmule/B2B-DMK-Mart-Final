@@ -18,6 +18,16 @@ const STATEMENTS: Array<{ table: string; sql: string; column: string }> = [
     sql: `ALTER TABLE "Customer" ADD COLUMN IF NOT EXISTS "visibleBrands" TEXT NOT NULL DEFAULT '[]'`,
   },
   {
+    table: "Customer",
+    column: "pickupSource",
+    sql: `ALTER TABLE "Customer" ADD COLUMN IF NOT EXISTS "pickupSource" TEXT NOT NULL DEFAULT ''`,
+  },
+  {
+    table: "Customer",
+    column: "deliverySource",
+    sql: `ALTER TABLE "Customer" ADD COLUMN IF NOT EXISTS "deliverySource" TEXT NOT NULL DEFAULT ''`,
+  },
+  {
     table: "Warehouse",
     column: "image",
     sql: `ALTER TABLE "Warehouse" ADD COLUMN IF NOT EXISTS "image" TEXT NOT NULL DEFAULT ''`,
