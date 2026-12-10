@@ -32,6 +32,9 @@ export interface BrochureFilters {
   readyOnly?: boolean;        // only in-stock, ready-to-dispatch items
   includeOutOfStock?: boolean; // keep OOS lines but badge them
   showPrices?: boolean;       // false → "Login to view price"
+  showDeliveryRate?: boolean; // print the fixed per-piece delivery rate on every card
+  oosShowStock?: boolean;     // out-of-stock cards: show the stock chip (default true)
+  oosShowPrices?: boolean;    // out-of-stock cards: show tier/delivery prices (default true)
   tier?: string;              // tier1..tier5 | dealer (default dealer)
   maxProducts?: number | "all"; // numeric clamp 10..250; "all" = up to the hard server cap
   productIds?: string[];      // EXPLICIT picked products (ordered) — bypasses every
@@ -137,7 +140,10 @@ async function getHeroImage(): Promise<string> {
 interface BrochureProduct {
   id: string; sku: string; name: string; company: string; dept: string;
   packLabel: string; image: string;
-  price: number | null; mrp: number; stock: number; low: number;
+  price: number | null; delivery: number | null; mrp: number;
+  stock: number; low: number;
+  showStockChip: boolean;      // false → OOS card with the stock chip toggled off
+  oosPricesHidden: boolean;    // OOS card with prices toggled off → "Price on Request"
   isTop: boolean; isHot: boolean;
   section: string; sectionKey: string;
 }
@@ -214,15 +220,25 @@ export async function loadBrochureProducts(f: BrochureFilters) {
       const price = tier === "dealer" ? p.dealerPrice : (p as unknown as Record<string, number>)[tier] ?? p.dealerPrice;
       const section = p.end?.name || p.mid?.name || p.top?.name || "General";
       const pack = p.packQty > 1 ? `Pack of ${p.packQty} ${p.unit || "Pcs"}` : p.piecesPerBox > 0 ? `Box of ${p.piecesPerBox} ${p.unit || "Pcs"}` : `1 ${p.unit || "Pcs"}`;
+      const stock = f.warehouseId ? (qtyByProduct.get(p.id) ?? 0) : p.stock;
+      const oos = stock <= 0;
+      // DELIVERY rate — the product's fixed deliveryRate column (owner rule),
+      // WHOLE RUPEES, same fallback the pricing engine uses (deliveryRate →
+      // dealerPrice) so the brochure matches what customers are billed.
+      const delivery = p.deliveryRate && p.deliveryRate > 0 ? Math.round(p.deliveryRate) : Math.round(p.dealerPrice || 0);
+      const pricesVisible = f.showPrices && (!oos || f.oosShowPrices !== false);
       return {
         id: p.id, sku: p.sku, name: p.name, company: p.company || "DMK Mart",
         dept: p.top?.name || "",
         packLabel: pack,
         image: p.image,
-        price: f.showPrices ? price : null,
+        price: pricesVisible ? price : null,
+        delivery: f.showDeliveryRate && pricesVisible && delivery > 0 ? delivery : null,
         mrp: p.mrp,
-        stock: f.warehouseId ? (qtyByProduct.get(p.id) ?? 0) : p.stock,
+        stock,
         low: p.lowStockThreshold,
+        showStockChip: !oos || f.oosShowStock !== false,
+        oosPricesHidden: oos && f.oosShowPrices === false,
         isTop: p.isTop,
         isHot: p.isHot,
         section,
@@ -326,7 +342,8 @@ export async function generateBrochure(f: BrochureFilters): Promise<{ buffer: Bu
     id: r.id, sku: r.sku, name: r.name, company: r.company,
     dept: r.dept,
     packLabel: r.packLabel, image: r.image,
-    price: r.price, mrp: r.mrp, stock: r.stock, low: r.low,
+    price: r.price, delivery: r.delivery, mrp: r.mrp, stock: r.stock, low: r.low,
+    showStockChip: r.showStockChip, oosPricesHidden: r.oosPricesHidden,
     isTop: r.isTop, isHot: r.isHot,
     section: r.section, sectionKey: r.sectionKey,
   }));
@@ -335,6 +352,7 @@ export async function generateBrochure(f: BrochureFilters): Promise<{ buffer: Bu
     firmName, firmPhone, logo, qr, heroImage, brands,
     id, generatedAtIST, validTillIST,
     titleScope, monthName, tierLabel,
+    showDeliveryRate: f.showDeliveryRate === true,
     warehouseName: whName,
     siteDisplay: SITE_URL.replace(/^https?:\/\//, ""),
     siteUrl: SITE_URL,

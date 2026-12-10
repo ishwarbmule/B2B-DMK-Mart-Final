@@ -1,13 +1,14 @@
 /** SMS gateway abstraction — pluggable providers configured from Admin → Settings (stored in Setting table).
  *
- *  Supported providers: TWILIO (intl, easy trial) · MSG91 (India) · FAST2SMS (India, cheapest) · TWOFACTOR (India OTP only)
+ *  Supported providers: TEXTBEE (free, own Android phone as gateway) · TWILIO (intl, easy trial)
+ *  · MSG91 (India) · FAST2SMS (India, cheapest) · TWOFACTOR (India OTP only)
  *  With no gateway configured everything runs in DEMO mode: messages are logged to the server
  *  console and (for OTPs) shown in the UI banner, so the whole product stays testable for free.
  */
 
 import { db } from "@/lib/db";
 
-export type SmsProvider = "OFF" | "TWILIO" | "MSG91" | "FAST2SMS" | "TWOFACTOR";
+export type SmsProvider = "OFF" | "TEXTBEE" | "TWILIO" | "MSG91" | "FAST2SMS" | "TWOFACTOR";
 
 export type SmsConfig = {
   enabled: boolean;
@@ -15,6 +16,7 @@ export type SmsConfig = {
   apiKey: string;
   apiSecret: string; // Twilio Auth Token
   senderId: string;  // 6-char DLT sender ID or Twilio phone/MSID
+  deviceId: string;  // TextBee Android device id (optional — omit to use any active device)
   supportPhone: string;
 };
 
@@ -22,7 +24,7 @@ export type SmsResult = { ok: boolean; demo: boolean; provider: SmsProvider; err
 
 export async function getSmsConfig(): Promise<SmsConfig> {
   const rows = await db.setting.findMany({
-    where: { key: { in: ["sms_enabled", "sms_provider", "sms_api_key", "sms_api_secret", "sms_sender_id", "support_phone"] } },
+    where: { key: { in: ["sms_enabled", "sms_provider", "sms_api_key", "sms_api_secret", "sms_sender_id", "sms_device_id", "support_phone"] } },
   });
   const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   const provider = (map.sms_provider as SmsProvider) || "OFF";
@@ -32,6 +34,7 @@ export async function getSmsConfig(): Promise<SmsConfig> {
     apiKey: map.sms_api_key || "",
     apiSecret: map.sms_api_secret || "",
     senderId: map.sms_sender_id || "",
+    deviceId: map.sms_device_id || "",
     supportPhone: map.support_phone || "",
   };
 }
@@ -57,7 +60,7 @@ export async function sendSms(phone: string, text: string): Promise<SmsResult> {
   try {
     config = await getSmsConfig();
   } catch {
-    config = { enabled: false, provider: "OFF", apiKey: "", apiSecret: "", senderId: "", supportPhone: "" };
+    config = { enabled: false, provider: "OFF", apiKey: "", apiSecret: "", senderId: "", deviceId: "", supportPhone: "" };
   }
 
   const to = normalizePhone(phone);
@@ -71,6 +74,23 @@ export async function sendSms(phone: string, text: string): Promise<SmsResult> {
 
   try {
     switch (config.provider) {
+      case "TEXTBEE": {
+        // textbee.dev — open-source SMS gateway: a spare Android phone with the
+        // textbee app sends the SMS over its own SIM via the hosted REST API.
+        // auth: x-api-key header · optional deviceId pins one registered phone.
+        const payload: Record<string, unknown> = { recipients: [`+91${to}`], message: text };
+        if (config.deviceId) payload.deviceId = config.deviceId;
+        const res = await fetch("https://api.textbee.dev/api/v1/gateway/send-sms", {
+          method: "POST",
+          headers: { "x-api-key": config.apiKey, "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const d = (await res.json().catch(() => ({}))) as { success?: boolean; message?: string; error?: string };
+        const ok = res.ok && d.success !== false;
+        if (!ok) return { ok: false, demo: false, provider: "TEXTBEE", error: d.message || d.error || `TextBee ${res.status}` };
+        return { ok: true, demo: false, provider: "TEXTBEE" };
+      }
+
       case "TWILIO": {
         const sid = config.apiKey;
         const body = new URLSearchParams({

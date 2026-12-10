@@ -9,6 +9,11 @@
  *      - The free wa.me "Chat with us" button opens that service window → most order updates become free.
  *      - Needs: Meta Business a/c, a phone number NOT registered on the WhatsApp app, and one-time
  *        template approval (e.g. `otp_login` with a copy-code button). No DLT registration needed.
+ *  • WACRM — self-hosted WhatsApp CRM (github.com/ArnasDon/wacrm) running the OFFICIAL
+ *    Meta Cloud API under the hood: shared inbox, approved templates, broadcasts, pipelines.
+ *    You deploy it once (Hostinger one-click / Vercel + Supabase), connect your Meta WABA
+ *    inside it, then paste its server base URL + a scoped API key (wacrm_live_…) here.
+ *    Official API → no ban risk; the CRM itself is free (MIT) — Meta's per-message rates apply.
  *  • ULTRAMSG — unofficial: 3-day free trial, then $39/mo. Plain text anytime, no templates. Ban risk.
  *  • GREENAPI — unofficial: free Developer plan limited to 3 chats/month (not viable for 100 customers).
  *    Ban risk.
@@ -21,12 +26,13 @@
 import { db } from "@/lib/db";
 import { normalizePhone, sendSms, getSmsConfig, type SmsProvider } from "./sms";
 
-export type WaProvider = "OFF" | "META" | "ULTRAMSG" | "GREENAPI";
+export type WaProvider = "OFF" | "WACRM" | "META" | "ULTRAMSG" | "GREENAPI";
 
 export type WaConfig = {
   enabled: boolean;
   provider: WaProvider;
-  token: string;          // Meta permanent access token / UltraMsg token / Green API token
+  token: string;          // Meta permanent access token / WACRM scoped API key / UltraMsg token / Green API token
+  baseUrl: string;        // WACRM only — your self-hosted CRM base URL (https://crm.example.com)
   phoneNumberId: string;  // Meta only — WhatsApp Business phone number ID
   instance: string;       // UltraMsg instance id / Green API idInstance
   otpTemplate: string;    // default otp_login  (body: {{1}} — one param, copy-code button)
@@ -53,16 +59,18 @@ export type NotifyOptions = {
 
 export async function getWhatsAppConfig(): Promise<WaConfig> {
   const rows = await db.setting.findMany({
-    where: { key: { in: ["wa_enabled", "wa_provider", "wa_token", "wa_phone_number_id", "wa_instance", "wa_otp_template", "wa_order_template", "wa_status_template", "wa_language", "wa_otp_button"] } },
+    where: { key: { in: ["wa_enabled", "wa_provider", "wa_token", "wa_base_url", "wa_phone_number_id", "wa_instance", "wa_otp_template", "wa_order_template", "wa_status_template", "wa_language", "wa_otp_button"] } },
   });
   const map = Object.fromEntries(rows.map((r) => [r.key, r.value]));
   const provider = (map.wa_provider as WaProvider) || "OFF";
   const needsToken = Boolean(map.wa_token);
   const metaReady = provider !== "META" || Boolean(map.wa_phone_number_id);
+  const wacrmReady = provider !== "WACRM" || Boolean(map.wa_base_url);
   return {
-    enabled: map.wa_enabled === "true" && provider !== "OFF" && needsToken && metaReady,
+    enabled: map.wa_enabled === "true" && provider !== "OFF" && needsToken && metaReady && wacrmReady,
     provider,
     token: map.wa_token || "",
+    baseUrl: (map.wa_base_url || "").replace(/\/+$/, ""),
     phoneNumberId: map.wa_phone_number_id || "",
     instance: map.wa_instance || "",
     otpTemplate: map.wa_otp_template ?? "otp_login",
@@ -80,7 +88,8 @@ export async function sendWhatsAppText(phone: string, text: string): Promise<Not
   return sendWhatsAppWith(cfg, phone, text, undefined);
 }
 
-/** Send a WhatsApp template message via the official Meta Cloud API.
+/** Send a WhatsApp template message via the official Meta Cloud API (direct, or through a
+ *  self-hosted WACRM server that proxies the same official API).
  *  Unofficial providers have no template concept — returns an error for them. */
 export async function sendWhatsAppTemplate(
   phone: string,
@@ -89,21 +98,39 @@ export async function sendWhatsAppTemplate(
   opts?: { otpButton?: boolean; language?: string },
 ): Promise<NotifyResult> {
   const cfg = await getWhatsAppConfig();
-  if (cfg.provider !== "META") {
-    return { ok: false, demo: false, channel: "WHATSAPP", provider: cfg.provider, error: `Templates are only supported by the official META Cloud API (current provider: ${cfg.provider})` };
+  if (cfg.provider !== "META" && cfg.provider !== "WACRM") {
+    return { ok: false, demo: false, channel: "WHATSAPP", provider: cfg.provider, error: `Templates are only supported by the official META Cloud API or a WACRM server (current provider: ${cfg.provider})` };
   }
-  return sendWhatsAppWith(cfg, phone, "", { name: templateName, params, otpButton: opts?.otpButton });
+  return sendWhatsAppWith(cfg, phone, "", { name: templateName, params, otpButton: opts?.otpButton, language: opts?.language });
 }
 
-async function sendWhatsAppWith(cfg: WaConfig, phone: string, text: string, template?: { name: string; params: string[]; otpButton?: boolean }): Promise<NotifyResult> {
+async function sendWhatsAppWith(cfg: WaConfig, phone: string, text: string, template?: { name: string; params: string[]; otpButton?: boolean; language?: string }): Promise<NotifyResult> {
   const to = normalizePhone(phone);
   if (!to) return { ok: false, demo: false, channel: "WHATSAPP", provider: cfg.provider, error: "invalid phone" };
   try {
     switch (cfg.provider) {
       case "META": {
-        if (template) await metaTemplate(cfg, to, template.name, template.params, template.otpButton);
+        if (template) await metaTemplate(cfg, to, template.name, template.params, template.otpButton, template.language);
         else await metaText(cfg, to, text);
         return { ok: true, demo: false, channel: "WHATSAPP", provider: "META" };
+      }
+      case "WACRM": {
+        // WACRM public REST API (POST {base}/api/v1/messages, Bearer wacrm_live_…)
+        // speaks the same official Meta semantics: text now, approved templates
+        // (name + language + params) when one is configured — plus it keeps a
+        // conversation record in the CRM inbox for the team to follow up.
+        if (!cfg.baseUrl) return { ok: false, demo: false, channel: "WHATSAPP", provider: "WACRM", error: "WACRM server base URL missing (Settings → WhatsApp)" };
+        const payload: Record<string, unknown> = template
+          ? { to: `+91${to}`, type: "template", template: { name: template.name, language: template.language || cfg.language, params: template.params } }
+          : { to: `+91${to}`, type: "text", text: text.slice(0, 4000) };
+        const res = await fetch(`${cfg.baseUrl}/api/v1/messages`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${cfg.token}`, "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const d = (await res.json().catch(() => ({}))) as { id?: string; error?: string; message?: string };
+        if (!res.ok) return { ok: false, demo: false, channel: "WHATSAPP", provider: "WACRM", error: d.error || d.message || `WACRM ${res.status}` };
+        return { ok: true, demo: false, channel: "WHATSAPP", provider: "WACRM" };
       }
       case "ULTRAMSG": {
         const res = await fetch(`https://api.ultramsg.com/${encodeURIComponent(cfg.instance)}/messages/chat`, {
@@ -153,7 +180,7 @@ async function metaText(cfg: WaConfig, to: string, text: string) {
   return metaPost(cfg, to, { type: "text", text: { body: text.slice(0, 4000) } });
 }
 
-async function metaTemplate(cfg: WaConfig, to: string, name: string, params: string[], otpButton?: boolean) {
+async function metaTemplate(cfg: WaConfig, to: string, name: string, params: string[], otpButton?: boolean, language?: string) {
   const components: Record<string, unknown>[] = [];
   if (params.length > 0) {
     components.push({ type: "body", parameters: params.map((p) => ({ type: "text", text: String(p) })) });
@@ -162,23 +189,24 @@ async function metaTemplate(cfg: WaConfig, to: string, name: string, params: str
     // Copy-code button on authentication templates — last param carries the OTP.
     components.push({ type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: params[params.length - 1] ?? "" }] });
   }
-  return metaPost(cfg, to, { type: "template", template: { name, language: { code: cfg.language }, components } });
+  return metaPost(cfg, to, { type: "template", template: { name, language: { code: language || cfg.language }, components } });
 }
 
 /* ── Unified notification: WhatsApp → SMS → demo ──────────────────────────── */
 
 /** Preferred notification entry point for all hooks.
  *  Tries WhatsApp first (free-friendly), falls back to the configured SMS gateway, else demo-logs.
- *  - useOtpTemplate: deliver the OTP via the Meta auth template (wa_otp_setting) with copy-code button.
+ *  - useOtpTemplate: deliver the OTP via the auth template (wa_otp_setting) with copy-code button.
  *  - templateKey: pick wa_order_template / wa_status_template for order notifications.
- *  Unofficial providers (UltraMsg/GreenAPI) always receive plain text — they have no template concept.
+ *  Official-API providers (META direct + WACRM self-hosted) send approved templates;
+ *  unofficial providers (UltraMsg/GreenAPI) always receive plain text — no template concept.
  */
 export async function notifyCustomer(phone: string, text: string, opts: NotifyOptions = {}): Promise<NotifyResult> {
   let cfg: WaConfig;
   try {
     cfg = await getWhatsAppConfig();
   } catch {
-    cfg = { enabled: false, provider: "OFF", token: "", phoneNumberId: "", instance: "", otpTemplate: "otp_login", orderTemplate: "order_placed", statusTemplate: "order_status", language: "en", otpButton: true };
+    cfg = { enabled: false, provider: "OFF", token: "", baseUrl: "", phoneNumberId: "", instance: "", otpTemplate: "otp_login", orderTemplate: "order_placed", statusTemplate: "order_status", language: "en", otpButton: true };
   }
 
   const templateName = opts.useOtpTemplate
@@ -191,7 +219,7 @@ export async function notifyCustomer(phone: string, text: string, opts: NotifyOp
 
   if (cfg.enabled && cfg.provider !== "OFF") {
     // Official Meta supports approved templates + in-window text; unofficial providers: plain text only.
-    const useMetaTemplate = cfg.provider === "META" && templateName && templateName !== "TEXT";
+    const useMetaTemplate = (cfg.provider === "META" || cfg.provider === "WACRM") && templateName && templateName !== "TEXT";
 
     let wa = useMetaTemplate
       ? await sendWhatsAppWith(cfg, phone, text, { name: templateName!, params: opts.params ?? [], otpButton: opts.useOtpTemplate ? cfg.otpButton : false })

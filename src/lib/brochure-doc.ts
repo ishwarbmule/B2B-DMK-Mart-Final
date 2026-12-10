@@ -68,8 +68,10 @@ export interface BrochureCard {
   id: string; sku: string; name: string; company: string;
   dept: string;                                  // top-level department caption
   packLabel: string; image: string;              // image = dataURL (or "")
-  price: number | null; mrp: number;
+  price: number | null; delivery: number | null; mrp: number;
   stock: number; low: number;
+  showStockChip: boolean;                        // false → OOS card with the stock chip toggled off
+  oosPricesHidden: boolean;                      // OOS card with prices toggled off → "Price on Request"
   isTop: boolean; isHot: boolean;
   section: string; sectionKey: string;
 }
@@ -93,6 +95,7 @@ export interface DocOpts {
   id: string; generatedAtIST: string; validTillIST: string;
   titleScope: string; monthName: string;
   tierLabel: string;                              // "DEALER" | "TIER1"…
+  showDeliveryRate?: boolean;                     // cards carry the fixed delivery rate
   warehouseName?: string;                         // godown this brochure was printed for
   siteDisplay: string;
   siteUrl: string;                                // absolute, for clickable links
@@ -164,24 +167,48 @@ const CARD_INNER_W = CARD_W - 16;            // minus cell padding (14) + border
 
 function productStack(p: BrochureCard, logo: string): unknown[] {
   const hasPrice = p.price != null && p.price > 0;
+  const hasDelivery = p.delivery != null && p.delivery > 0;
   const mrpHigher = p.mrp > (p.price ?? 0);
 
-  const priceRow: unknown = hasPrice
-    ? {
-        columns: [
-          { text: `₹${(p.price as number).toLocaleString("en-IN")}`, fontSize: 12.5, bold: true, color: INK },
-          { text: "/pc", fontSize: 7, bold: true, color: GRAY, margin: [1.5, 5, 0, 0] },
-          { text: [
-              { text: "MRP ", fontSize: 6.4, bold: true, color: SOFT },
-              { text: `₹${p.mrp.toLocaleString("en-IN")}`, fontSize: 8.6, bold: true, color: SOFT, decoration: mrpHigher ? "lineThrough" : undefined },
-            ], margin: [6, 4.5, 0, 0] },
-          { text: "", width: "*" },
-        ],
-        alignment: "left", margin: [0, 0.5, 0, 0],
-      }
-    : { text: "Login to View Price", fontSize: 9.5, bold: true, color: GRAY, italics: true, alignment: "center", margin: [0, 3, 0, 3] };
+  // price block — tier rate row, then the fixed delivery-rate row underneath
+  // (both toggles off → the placeholder line: OOS-hidden prints "Price on
+  // Request", a global hide prints "Login to View Price")
+  const priceStack: unknown[] = [];
+  if (hasPrice) {
+    priceStack.push({
+      columns: [
+        { text: `₹${(p.price as number).toLocaleString("en-IN")}`, fontSize: 12.5, bold: true, color: INK },
+        { text: "/pc", fontSize: 7, bold: true, color: GRAY, margin: [1.5, 5, 0, 0] },
+        { text: [
+            { text: "MRP ", fontSize: 6.4, bold: true, color: SOFT },
+            { text: `₹${p.mrp.toLocaleString("en-IN")}`, fontSize: 8.6, bold: true, color: SOFT, decoration: mrpHigher ? "lineThrough" : undefined },
+          ], margin: [6, 4.5, 0, 0] },
+        { text: "", width: "*" },
+      ],
+      alignment: "left", margin: [0, 0.5, 0, 0],
+    });
+  }
+  if (hasDelivery) {
+    priceStack.push({
+      columns: [
+        { text: "DELIVERY", fontSize: 6.3, bold: true, color: SOFT, characterSpacing: 0.7, margin: [0, 4.2, 0, 0] },
+        { text: `₹${(p.delivery as number).toLocaleString("en-IN")}`, fontSize: 9.8, bold: true, color: BRAND_GOLD },
+        { text: "/pc", fontSize: 6.8, bold: true, color: GRAY, margin: [1.2, 3.6, 0, 0] },
+        { text: "", width: "*" },
+      ],
+      alignment: "left", margin: [0, 1, 0, 0],
+    });
+  }
+  if (!priceStack.length) {
+    priceStack.push(
+      p.oosPricesHidden
+        ? { text: "Price on Request", fontSize: 9.5, bold: true, color: GRAY, italics: true, alignment: "center", margin: [0, 3, 0, 3] }
+        : { text: "Login to View Price", fontSize: 9.5, bold: true, color: GRAY, italics: true, alignment: "center", margin: [0, 3, 0, 3] },
+    );
+  }
 
-  // that godown's own quantity — the brochure's availability truth
+  // that godown's own quantity — the brochure's availability truth (chip can
+  // be toggled off for out-of-stock cards)
   const stockChip = p.stock > 0
     ? chip(`IN STOCK · ${p.stock}`, RTD_GREEN, "#ffffff")
     : chip("OUT OF STOCK", "#dc2626", "#ffffff");
@@ -195,9 +222,9 @@ function productStack(p: BrochureCard, logo: string): unknown[] {
     { text: cut(p.company, 26).toUpperCase(), fontSize: 6.7, bold: true, color: BRAND_GOLD, characterSpacing: 0.7, alignment: "left", margin: [0, 0, 0, 1] },
     { text: cut(p.name, 66), fontSize: 8.8, bold: true, color: INK, alignment: "left", lineHeight: 1.1, margin: [0, 0, 0, 1.5] },
     { text: `SKU ${p.sku}  ·  ${p.packLabel}`, fontSize: 6.8, color: GRAY, alignment: "left", margin: [0, 0, 0, 2] },
-    { columns: [{ ...(stockChip as Record<string, unknown>), width: "auto" }, { text: "", width: "*" }], alignment: "left", margin: [0, 0, 0, 2.5] },
+    ...(p.showStockChip ? [{ columns: [{ ...(stockChip as Record<string, unknown>), width: "auto" }, { text: "", width: "*" }], alignment: "left", margin: [0, 0, 0, 2.5] }] : []),
     { canvas: [{ type: "line", x1: 0, y1: 0, x2: 112, y2: 0, lineWidth: 0.9, lineColor: YELLOW }], margin: [0, 0, 0, 3], alignment: "left" },
-    priceRow,
+    ...priceStack,
   ];
 }
 
@@ -256,7 +283,7 @@ function coverContent(cards: BrochureCard[], sections: SectionInfo[], o: DocOpts
   });
   c.push({ absolutePosition: { x: 41, y: 646 }, canvas: [{ type: "line", x1: 0, y1: 0, x2: 513, y2: 0, lineWidth: 0.8, lineColor: "#374151" }] });
   c.push({ absolutePosition: { x: 41, y: 656 }, text: "WHAT'S INSIDE", fontSize: 6.8, bold: true, color: YELLOW, characterSpacing: 1.8 });
-  c.push({ absolutePosition: { x: 41, y: 667 }, text: [`${sections.length} live categories`, `${o.brands.length} brand storefronts`, o.warehouseName ? `Stock from ${o.warehouseName}` : `${o.tierLabel} tier pricing`, "GST extra"].join("  ·  "), fontSize: 8.5, color: "#ffffff" });
+  c.push({ absolutePosition: { x: 41, y: 667 }, text: [`${sections.length} live categories`, `${o.brands.length} brand storefronts`, o.warehouseName ? `Stock from ${o.warehouseName}` : `${o.tierLabel} tier pricing`, o.showDeliveryRate ? "Delivery rates on every card" : "GST extra"].join("  ·  "), fontSize: 8.5, color: "#ffffff" });
   c.push({ absolutePosition: { x: 41, y: 688 }, text: `Version ${o.id}  ·  Generated ${o.generatedAtIST}  ·  rates valid till ${o.validTillIST}`, fontSize: 7.6, color: SOFT });
 
   // yellow order strip — keep flowing text ABOVE y≈797 (content-area bottom,
@@ -330,7 +357,7 @@ function tocContent(sections: SectionInfo[], o: DocOpts): unknown[] {
     { canvas: [{ type: "line", x1: 0, y1: 0, x2: CONTENT_W, y2: 0, lineWidth: 1.6, lineColor: YELLOW }], margin: [0, 0, 0, 4] },
     { text: `${o.firmName} · ${o.titleScope} · ${o.monthName}   —   every end-level category inside, all on this page`, fontSize: 9, color: GRAY, margin: [0, 4, 0, 14] },
     { table: { widths, body: rows }, layout: gridLayout(4, 4, 5, 5), dontBreakRows: true },
-    { text: `Pack sizes, MRP and ${o.tierLabel} rates as of ${o.generatedAtIST}. Prices exclusive of GST.`, fontSize: 8, color: GRAY, italics: true, margin: [0, 12, 0, 0], pageBreak: "after" },
+    { text: `Pack sizes, MRP and ${o.tierLabel} rates as of ${o.generatedAtIST}.${o.showDeliveryRate ? " DELIVERY = our fixed per-piece doorstep rate." : ""} Prices exclusive of GST.`, fontSize: 8, color: GRAY, italics: true, margin: [0, 12, 0, 0], pageBreak: "after" },
   ];
 }
 
@@ -436,7 +463,7 @@ function endContent(o: DocOpts): unknown[] {
 
     // compact terms
     { text: "TERMS & CONDITIONS", fontSize: 8, bold: true, color: INK, characterSpacing: 1.4, margin: [0, 0, 0, 4] },
-    { text: `1.  All rates shown are ${o.tierLabel} tier, exclusive of GST, and valid till ${o.validTillIST}.`, fontSize: 7.6, color: GRAY, margin: [0, 0, 0, 2.5] },
+    { text: `1.  All rates shown are ${o.tierLabel} tier${o.showDeliveryRate ? " with the fixed per-piece DELIVERY rate printed on every card" : ""}, exclusive of GST, and valid till ${o.validTillIST}.`, fontSize: 7.6, color: GRAY, margin: [0, 0, 0, 2.5] },
     { text: "2.  Minimum wholesale quantities apply on marked pack sizes. Damaged-goods claims within 48 hours of delivery.", fontSize: 7.6, color: GRAY, margin: [0, 0, 0, 2.5] },
     { text: `3.  Prices are live from inventory at generation time; catalog version ${o.id} supersedes all earlier price lists.`, fontSize: 7.6, color: GRAY },
 

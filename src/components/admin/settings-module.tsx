@@ -37,18 +37,20 @@ const GROUPS: { title: string; hint: string; icon: React.ComponentType<{ classNa
   },
 ];
 
-const PROVIDERS = ["OFF", "TWILIO", "MSG91", "FAST2SMS", "TWOFACTOR"] as const;
+const PROVIDERS = ["OFF", "TEXTBEE", "TWILIO", "MSG91", "FAST2SMS", "TWOFACTOR"] as const;
 const PROVIDER_HINTS: Record<string, string> = {
   OFF: "Demo mode — messages are logged in the server console and OTP codes show on screen. Everything works, no SMS is sent.",
+  TEXTBEE: "FREE & open-source (textbee.dev) — your own Android phone becomes the SMS gateway. Create a free account at textbee.dev, install the textbee app on a spare Android with a SIM, sign in and approve the device, then Generate API Key and paste it here. No DLT, no per-SMS platform cost (normal carrier SMS rates from your SIM). Best for OTPs + order updates; the phone must stay online with the app open.",
   TWILIO: "International, easiest to start. Free trial ≈ $15 credit — BUT trial can only text up to 5 verified numbers (testing only, not 100 customers).",
   MSG91: "India transactional route (~₹0.20–0.30/SMS after DLT). Free trial credits on signup. Needs DLT + approved sender.",
   FAST2SMS: "India, cheapest (~₹0.11–0.22/SMS). Free signup credits for testing. Quick-Transactional route works without DLT templates.",
   TWOFACTOR: "India OTP specialist (login / reset codes only). Simple key-based API, no template setup.",
 };
 
-const WA_PROVIDERS = ["OFF", "META", "ULTRAMSG", "GREENAPI"] as const;
+const WA_PROVIDERS = ["OFF", "WACRM", "META", "ULTRAMSG", "GREENAPI"] as const;
 const WA_HINTS: Record<string, string> = {
   OFF: "Demo mode — messages are logged in the server console and OTP codes show on screen. Everything works, no WhatsApp is sent.",
+  WACRM: "Self-hosted WhatsApp CRM (github.com/ArnasDon/wacrm) — runs the OFFICIAL Meta Cloud API plus a team inbox, approved templates, broadcasts & pipelines. Deploy it once (Hostinger one-click or Vercel + Supabase), connect your Meta WABA inside it, create a scoped API key (wacrm_live_…) and paste that key + your CRM's base URL here. Official API → no ban risk; the CRM is free (MIT), Meta per-message rates apply.",
   META: "OFFICIAL & FREE to set up — no monthly fee, pay Meta directly in INR. Utility/OTP templates ≈ ₹0.115/msg, FREE inside the 24h service window (when the customer messages you first — the storefront Chat button opens it for free). 1,000 free service msgs/month. Needs: Meta Business a/c, a number NOT on the WhatsApp app, one-time template approval (otp_login with copy-code button). No DLT needed.",
   ULTRAMSG: "Unofficial gateway — plain text anytime, no templates. Free trial 3 days only, then $39/mo. Number-ban risk on WhatsApp.",
   GREENAPI: "Unofficial gateway — free Developer plan limited to 3 chats/month (NOT enough for 100 customers); paid $24+/mo. Ban risk.",
@@ -151,19 +153,19 @@ export function SettingsModule({ token }: { token: string }) {
               onChange={(e) => setSettings((s) => ({ ...s, wa_provider: e.target.value }))}
               className="h-9 w-full rounded-lg border px-2 text-xs"
             >
-              {WA_PROVIDERS.map((p) => <option key={p} value={p}>{p === "OFF" ? "OFF — Demo mode (free)" : p === "META" ? "META Cloud API (official)" : p}</option>)}
+              {WA_PROVIDERS.map((p) => <option key={p} value={p}>{p === "OFF" ? "OFF — Demo mode (free)" : p === "META" ? "META Cloud API (official)" : p === "WACRM" ? "WACRM (self-hosted official)" : p}</option>)}
             </select>
           </label>
           <label className="block">
-            <span className="mb-1 block text-[10px] font-bold uppercase text-gray-500">Token / Access Key</span>
-            <input value={settings.wa_token ?? ""} onChange={(e) => setSettings((s) => ({ ...s, wa_token: e.target.value }))} placeholder="paste token…" className="h-9 w-full rounded-lg border px-3 text-xs" />
+            <span className="mb-1 block text-[10px] font-bold uppercase text-gray-500">Token / Access Key {settings.wa_provider === "WACRM" ? "(wacrm_live_… API key)" : ""}</span>
+            <input value={settings.wa_token ?? ""} onChange={(e) => setSettings((s) => ({ ...s, wa_token: e.target.value }))} placeholder={settings.wa_provider === "WACRM" ? "wacrm_live_…" : "paste token…"} className="h-9 w-full rounded-lg border px-3 text-xs" />
           </label>
           <label className="block">
-            <span className="mb-1 block text-[10px] font-bold uppercase text-gray-500">{settings.wa_provider === "META" ? "Phone Number ID" : "Instance ID"}</span>
+            <span className="mb-1 block text-[10px] font-bold uppercase text-gray-500">{settings.wa_provider === "META" ? "Phone Number ID" : settings.wa_provider === "WACRM" ? "WACRM server base URL" : "Instance ID"}</span>
             <input
-              value={settings.wa_provider === "META" ? (settings.wa_phone_number_id ?? "") : (settings.wa_instance ?? "")}
-              onChange={(e) => setSettings((s) => ({ ...s, [settings.wa_provider === "META" ? "wa_phone_number_id" : "wa_instance"]: e.target.value }))}
-              placeholder={settings.wa_provider === "META" ? "Meta phone number ID…" : "e.g. 123456"} className="h-9 w-full rounded-lg border px-3 text-xs" />
+              value={settings.wa_provider === "META" ? (settings.wa_phone_number_id ?? "") : settings.wa_provider === "WACRM" ? (settings.wa_base_url ?? "") : (settings.wa_instance ?? "")}
+              onChange={(e) => setSettings((s) => ({ ...s, [settings.wa_provider === "META" ? "wa_phone_number_id" : settings.wa_provider === "WACRM" ? "wa_base_url" : "wa_instance"]: e.target.value }))}
+              placeholder={settings.wa_provider === "META" ? "Meta phone number ID…" : settings.wa_provider === "WACRM" ? "https://your-wacrm-server.com" : "e.g. 123456"} className="h-9 w-full rounded-lg border px-3 text-xs" />
           </label>
           <label className="block">
             <span className="mb-1 block text-[10px] font-bold uppercase text-gray-500">Template language</span>
@@ -208,7 +210,7 @@ export function SettingsModule({ token }: { token: string }) {
             <SendHorizontal className={`h-3.5 w-3.5 ${waTesting ? "animate-pulse" : ""}`} /> {waTesting ? "Sending…" : "Send Test WhatsApp"}
           </button>
           <span className="text-[10px] text-gray-400">
-            Status: {settings.wa_enabled === "true" && settings.wa_provider !== "OFF" && settings.wa_token
+            Status: {settings.wa_enabled === "true" && settings.wa_provider !== "OFF" && settings.wa_token && (settings.wa_provider !== "WACRM" || settings.wa_base_url) && (settings.wa_provider !== "META" || settings.wa_phone_number_id)
               ? <b className="text-emerald-600">LIVE via {settings.wa_provider}</b>
               : <b className="text-gray-500">DEMO MODE</b>}
           </span>
@@ -241,12 +243,15 @@ export function SettingsModule({ token }: { token: string }) {
             </select>
           </label>
           <label className="block">
-            <span className="mb-1 block text-[10px] font-bold uppercase text-gray-500">API Key {settings.sms_provider === "TWILIO" ? "(Account SID)" : ""}</span>
-            <input value={settings.sms_api_key ?? ""} onChange={(e) => setSettings((s) => ({ ...s, sms_api_key: e.target.value }))} placeholder="paste key…" className="h-9 w-full rounded-lg border px-3 text-xs" />
+            <span className="mb-1 block text-[10px] font-bold uppercase text-gray-500">API Key {settings.sms_provider === "TWILIO" ? "(Account SID)" : settings.sms_provider === "TEXTBEE" ? "(textbee)" : ""}</span>
+            <input value={settings.sms_api_key ?? ""} onChange={(e) => setSettings((s) => ({ ...s, sms_api_key: e.target.value }))} placeholder={settings.sms_provider === "TEXTBEE" ? "textbee API key…" : "paste key…"} className="h-9 w-full rounded-lg border px-3 text-xs" />
           </label>
           <label className="block">
-            <span className="mb-1 block text-[10px] font-bold uppercase text-gray-500">{settings.sms_provider === "TWILIO" ? "Auth Token" : "Sender ID (6-char)"}</span>
-            <input value={settings.sms_provider === "TWILIO" ? (settings.sms_api_secret ?? "") : (settings.sms_sender_id ?? "")} onChange={(e) => setSettings((s) => ({ ...s, [settings.sms_provider === "TWILIO" ? "sms_api_secret" : "sms_sender_id"]: e.target.value }))} placeholder={settings.sms_provider === "TWILIO" ? "paste token…" : "e.g. DMKMRT"} className="h-9 w-full rounded-lg border px-3 text-xs" />
+            <span className="mb-1 block text-[10px] font-bold uppercase text-gray-500">{settings.sms_provider === "TWILIO" ? "Auth Token" : settings.sms_provider === "TEXTBEE" ? "Device ID (optional — pins one phone)" : "Sender ID (6-char)"}</span>
+            <input
+              value={settings.sms_provider === "TWILIO" ? (settings.sms_api_secret ?? "") : settings.sms_provider === "TEXTBEE" ? (settings.sms_device_id ?? "") : (settings.sms_sender_id ?? "")}
+              onChange={(e) => setSettings((s) => ({ ...s, [settings.sms_provider === "TWILIO" ? "sms_api_secret" : settings.sms_provider === "TEXTBEE" ? "sms_device_id" : "sms_sender_id"]: e.target.value }))}
+              placeholder={settings.sms_provider === "TWILIO" ? "paste token…" : settings.sms_provider === "TEXTBEE" ? "leave empty = any active device" : "e.g. DMKMRT"} className="h-9 w-full rounded-lg border px-3 text-xs" />
           </label>
         </div>
         <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-[10px] leading-relaxed text-amber-800">{PROVIDER_HINTS[settings.sms_provider ?? "OFF"] ?? PROVIDER_HINTS.OFF}</p>

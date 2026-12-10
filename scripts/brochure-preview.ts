@@ -46,11 +46,24 @@ async function getHero(): Promise<string> {
 }
 
 async function main() {
-  // 1. real products from the live storefront API
-  const res = await fetch(`${SITE}/api/products?limit=48&sort=top`, { signal: AbortSignal.timeout(20000) });
-  const data = (await res.json()) as { products?: Record<string, string | number | boolean>[] };
-  const raw = (data.products || []).slice(0, 45);
-  if (!raw.length) throw new Error("no products from API");
+  // 1. real products from the live storefront API — falls back to fabricated
+  //    rows when the live site is unreachable (offline design checks still work)
+  let raw: Record<string, string | number | boolean>[] = [];
+  try {
+    const res = await fetch(`${SITE}/api/products?limit=48&sort=top`, { signal: AbortSignal.timeout(20000) });
+    const data = (await res.json()) as { products?: Record<string, string | number | boolean>[] };
+    raw = (data.products || []).slice(0, 45);
+  } catch { /* offline → fallback below */ }
+  if (!raw.length) {
+    console.warn("live API unavailable — using fabricated sample products");
+    const NAMES = ["Steel Water Bottle 1L", "Mop Stick Microfiber", "Storage Basket Round", "Plastic Jar 500ml", "Garden Trowel", "Dustbin 20L", "Broom Hard", "Bucket 25L", "Tiffin Box 3-Tier", "Water Jug 5L", "Laundry Basket", "Spray Bottle 750ml"];
+    const COS = ["Deep Household", "Goldex", "Pariwar", "Novel", "Cello", "Samarthya"];
+    raw = Array.from({ length: 45 }, (_, i) => ({
+      id: `fake-${i}`, sku: `SKU-${1000 + i}`, name: `${NAMES[i % NAMES.length]} #${i + 1}`,
+      company: COS[i % COS.length], dealerPrice: 45 + (i % 9) * 30, mrp: 99 + (i % 7) * 25,
+      packQty: (i % 3) + 1, piecesPerBox: i % 2 ? 12 : 0, unit: "Pcs", image: "",
+    }));
+  }
 
   const CATS = [
     ["Cleaning Tools", "Household"],
@@ -61,21 +74,29 @@ async function main() {
     ["Water Jars", "Household"],
   ];
 
-  // 2. map to cards
+  // 2. map to cards — exercises every new print switch branch:
+  //    delivery row · OOS chip hidden · OOS “Price on Request”
   const cards: BrochureCard[] = raw.map((p, i) => {
     const packQty = Number(p.packQty) || 1;
     const perBox = Number(p.piecesPerBox) || 0;
     const unit = String(p.unit || "Pcs");
     const cat = CATS[i % CATS.length];
+    const oos = i % 7 === 3;
+    const oosNoChip = i % 7 === 6;
+    const oosNoPrice = i % 14 === 10; // subset of OOS cards
+    const dealer = Number(p.dealerPrice) || 0;
     return {
       id: String(p.id), sku: String(p.sku), name: String(p.name),
       company: String(p.company || "DMK Mart"),
       dept: cat[1],
       packLabel: packQty > 1 ? `Pack of ${packQty} ${unit}` : perBox > 0 ? `Box of ${perBox} ${unit}` : `1 ${unit}`,
       image: "", // filled below
-      price: Number(p.dealerPrice) || 0,
+      price: oosNoPrice ? null : dealer,
+      delivery: oosNoPrice ? null : i % 3 === 0 ? Math.round(dealer * 1.08) || null : null,
       mrp: Number(p.mrp) || 0,
-      stock: i % 7 === 3 ? 0 : 40, low: 10,
+      stock: oos || oosNoChip ? 0 : 40, low: 10,
+      showStockChip: !oosNoChip,
+      oosPricesHidden: oosNoPrice,
       isTop: i % 5 === 0, isHot: i % 4 === 1,
       section: cat[0],
       sectionKey: `sec-${i % CATS.length}`,
@@ -127,6 +148,7 @@ async function main() {
     validTillIST: "11-12-2026",
     titleScope: "All Companies",
     monthName, tierLabel: "DEALER",
+    showDeliveryRate: true,
     siteDisplay: "b2b-dmk-mart.vercel.app",
     siteUrl: SITE,
   });

@@ -60,6 +60,9 @@ export function BrochureModule({ token }: { token: string }) {
   const [readyOnly, setReadyOnly] = useState(false);
   const [includeOOS, setIncludeOOS] = useState(true);
   const [showPrices, setShowPrices] = useState(true);
+  const [showDeliveryRate, setShowDeliveryRate] = useState(false);
+  const [oosShowStock, setOosShowStock] = useState(true);
+  const [oosShowPrices, setOosShowPrices] = useState(true);
   const [tier, setTier] = useState("dealer");
   const [generating, setGenerating] = useState(false);
   const [last, setLast] = useState<BrochureMeta | null>(null);
@@ -108,6 +111,9 @@ export function BrochureModule({ token }: { token: string }) {
           readyOnly,
           includeOutOfStock: includeOOS && !readyOnly,
           showPrices,
+          showDeliveryRate,
+          oosShowStock,
+          oosShowPrices,
           tier,
           maxProducts: "all",
         }),
@@ -146,7 +152,7 @@ export function BrochureModule({ token }: { token: string }) {
     } finally {
       setGenerating(false);
     }
-  }, [meta, warehouseId, selected, topId, midId, endId, readyOnly, includeOOS, showPrices, tier, token]);
+  }, [meta, warehouseId, selected, topId, midId, endId, readyOnly, includeOOS, showPrices, showDeliveryRate, oosShowStock, oosShowPrices, tier, token]);
 
   const waShare = () => {
     if (!last?.shareUrl) return;
@@ -244,16 +250,30 @@ export function BrochureModule({ token }: { token: string }) {
             </div>
           </div>
 
-          {/* toggles */}
-          <div className="space-y-2">
-            <Switch on={readyOnly} onChange={setReadyOnly} label="Ready to Dispatch only" hint="Only items currently in stock — ship today" />
-            <Switch on={includeOOS} onChange={setIncludeOOS} label="Include out-of-stock" hint="Show OOS items with an OUT OF STOCK badge" />
-            <Switch on={showPrices} onChange={setShowPrices} label="Show prices" hint="Off → prints “Login to view price” (safe drafts)" />
+          {/* toggles — every switch below is reflected EXACTLY on the printed PDF */}
+          <div className="rounded-xl border bg-white p-3">
+            <p className="mb-2 text-xs font-semibold text-gray-900">4 · Print switches</p>
+            <div className="space-y-2">
+              <Switch on={readyOnly} onChange={setReadyOnly} label="Ready to Dispatch only" hint="Only items currently in stock — ship today" />
+              <Switch on={includeOOS && !readyOnly} onChange={setIncludeOOS} label="All products — in stock + out of stock" hint="OOS items print with an OUT OF STOCK badge" />
+              <Switch on={showPrices} onChange={setShowPrices} label="Show price tier" hint="Tier rate on every card · off → prints “Login to view price”" />
+              <Switch on={showDeliveryRate} onChange={setShowDeliveryRate} label="Show delivery rate" hint="Print the fixed per-piece DELIVERY rate under the tier price" />
+            </div>
+          </div>
+
+          {/* out-of-stock display switches — only matter when OOS items are included */}
+          <div className={`rounded-xl border bg-white p-3 ${includeOOS && !readyOnly ? "" : "opacity-50"}`}>
+            <p className="mb-2 text-xs font-semibold text-gray-900">5 · Out-of-stock display</p>
+            <p className="mb-2 text-[10px] leading-tight text-gray-400">Applies to OOS cards only — both reflect on the PDF exactly.</p>
+            <div className="space-y-2">
+              <Switch on={oosShowStock} onChange={setOosShowStock} label="Show stock status" hint="On → OUT OF STOCK chip prints · off → chip hidden on OOS cards" />
+              <Switch on={oosShowPrices} onChange={setOosShowPrices} label="Show prices on OOS" hint="On → tier + delivery rates print · off → “Price on Request”" />
+            </div>
           </div>
 
           {/* price tier */}
           <div className="rounded-xl border bg-white p-3">
-            <p className="mb-1.5 text-[12px] font-medium text-gray-500">Price tier</p>
+            <p className="mb-1.5 text-[12px] font-medium text-gray-500">6 · Price tier</p>
             <select value={tier} onChange={(e) => setTier(e.target.value)} className="h-8 w-full rounded-lg border border-gray-200 px-2 text-xs" aria-label="Price tier">
               <option value="dealer">Dealer (default)</option>
               <option value="tier1">Tier 1</option>
