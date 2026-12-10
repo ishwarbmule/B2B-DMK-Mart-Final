@@ -276,6 +276,11 @@ model Order {
   editedAt            DateTime? // last time admin edited items/prices (customer is NOT told until sendUpdatedList)
   editedBy            String      @default("") // who edited (Super Admin / manager name)
   customerNotifiedAt  DateTime? // set when admin sends the updated order list to the customer
+  // ERP order PDF — the admin uploads the order document exported from the other
+  // ERP software (Cloudinary raw file) and can send its link to the buyer.
+  erpPdfUrl           String      @default("")
+  erpPdfName          String      @default("")
+  erpPdfAt            DateTime?
   shippingStatus      String      @default("PENDING")
   status              String      @default("PENDING")
   source              String      @default("WEB")

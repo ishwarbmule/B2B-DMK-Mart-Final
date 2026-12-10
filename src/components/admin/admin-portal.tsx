@@ -52,7 +52,7 @@ const NAV: { group: string; items: { id: ModuleId; label: string; icon: React.Co
     { id: "pricing", label: "Products Pricing", icon: IndianRupee },
   ]},
   { group: "Sales & Fulfilment", items: [
-    { id: "orders", label: "Orders & Invoices", icon: ShoppingCart },
+    { id: "orders", label: "Orders & Estimates", icon: ShoppingCart },
     { id: "barcodes", label: "Barcode Printing", icon: BarcodeIcon },
   ]},
   { group: "Inventory & Warehouses", items: [

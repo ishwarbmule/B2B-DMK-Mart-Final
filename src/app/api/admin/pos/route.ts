@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
     const discount = Math.min(itemTotal, Number(body.discount) || 0);
     const gstAmount = 0; // No GST — DMK Mart does not charge or provide GST.
     const grandTotal = Math.round((itemTotal - discount + gstAmount) * 100) / 100;
-    const invoiceNo = `DMK/2026-27/INV/${2001 + (await db.order.count())}`;
+    const invoiceNo = `DMK/2026-27/EST/${2001 + (await db.order.count())}`; // EST — this site issues estimates, not invoices
     const otp = String(1000 + Math.floor(Math.random() * 9000));
     const order = await db.order.create({
       data: {

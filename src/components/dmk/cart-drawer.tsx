@@ -212,11 +212,11 @@ export function CartDrawer({ onCheckout }: { onCheckout: (couponCode: string, co
             </div>
 
             <div className="space-y-2 border-t bg-gray-50 p-4 text-xs">
-              {/* Invoice note — the itemised invoice is generated per pickup/delivery selection */}
+              {/* Estimate note — the estimate is generated per pickup/delivery selection */}
               <div className="flex items-start gap-2 rounded-xl border border-yellow-200 bg-yellow-50 p-3">
                 <ReceiptText className="mt-0.5 h-4 w-4 shrink-0 text-yellow-600" />
                 <p className="text-[11px] font-semibold leading-relaxed text-gray-700">
-                  You will get your itemised invoice as per your selection of <b>pickup</b> or <b>delivery</b> options.
+                  You will get your estimate as per your selection of <b>pickup</b> or <b>delivery</b> options.
                   Rates &amp; charges are applied automatically — no payment needed now.
                 </p>
               </div>
@@ -226,7 +226,7 @@ export function CartDrawer({ onCheckout }: { onCheckout: (couponCode: string, co
                   <span className="text-base font-black text-gray-900">Total Amount</span>
                   <span className="text-xl font-black tabular-nums text-gray-900">{bothHidden ? "—" : formatINR(t.grandTotal)}</span>
                 </div>
-                <p className="mt-0.5 text-[10px] font-semibold text-gray-400">{t.totalLines} line{t.totalLines !== 1 ? "s" : ""} · {totalPieces} pcs — final invoice as per pickup / delivery selection</p>
+                <p className="mt-0.5 text-[10px] font-semibold text-gray-400">{t.totalLines} line{t.totalLines !== 1 ? "s" : ""} · {totalPieces} pcs — final estimate as per pickup / delivery selection</p>
               </div>
               {/* SALESMAN — mandatory: every order flows through a field salesman */}
               {salespersons.length > 0 ? (
@@ -252,7 +252,7 @@ export function CartDrawer({ onCheckout }: { onCheckout: (couponCode: string, co
               )}
               {couponDisc > 0 && (
                 <p className="flex items-center justify-center gap-1 text-[11px] font-semibold text-emerald-700">
-                  <CheckCircle2 className="h-3 w-3" /> {appliedCode} will apply {formatINR(couponDisc)} off on your invoice
+                  <CheckCircle2 className="h-3 w-3" /> {appliedCode} will apply {formatINR(couponDisc)} off on your estimate
                 </p>
               )}
               <button

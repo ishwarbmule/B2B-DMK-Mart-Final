@@ -48,7 +48,7 @@ const TYPES = [
 const FALLBACK_SLIDES = [
   { img: "/images/hero/hero-1.jpg", kicker: "DMK MART · WHOLESALE", heading: "Everything your shop needs, at true wholesale rates", content: "Hardware, kitchenware, storage, garden and more — 4,700+ catalog products from two ready godowns." },
   { img: "/images/hero/hero-2.jpg", kicker: "TWO ORDERING LOCATIONS", heading: "Order from the godown nearest to your shop", content: "Pick Pune or Kolhar after sign-in — you see only that warehouse's live products and prices." },
-  { img: "/images/hero/hero-3.jpg", kicker: "BUILT FOR RETAILERS", heading: "Tier pricing, credit notes and door-step delivery", content: "Your price tier is set by our team — no self-selected rates, full transparency on every invoice." },
+  { img: "/images/hero/hero-3.jpg", kicker: "BUILT FOR RETAILERS", heading: "Tier pricing, credit notes and door-step delivery", content: "Your price tier is set by our team — no self-selected rates, full transparency on every estimate." },
 ];
 
 type Slide = { img: string; mobile?: string; kicker?: string; heading?: string; content?: string };

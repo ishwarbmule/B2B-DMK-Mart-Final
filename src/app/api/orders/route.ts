@@ -303,7 +303,9 @@ export async function POST(req: NextRequest) {
       }, 0) * 100
     ) / 100;
 
-    const invoiceNo = `DMK/2026-27/INV/${2001 + (await db.order.count())}`;
+    // OWNER RULE — this website issues ESTIMATES, not invoices: the document
+    // number carries the EST segment (was INV).
+    const invoiceNo = `DMK/2026-27/EST/${2001 + (await db.order.count())}`;
     const otp = String(1000 + Math.floor(Math.random() * 9000));
 
     const order = await db.order.create({
@@ -375,18 +377,22 @@ export async function POST(req: NextRequest) {
   }
 }
 
-/** money fields AND the order lines themselves are hidden until the admin confirms the
- *  order (owner rule) — the buyer sees only the invoice number, status and delivery OTP;
- *  itemCount lets the UI show "how many" without revealing what */
-function redactUnconfirmed<T extends { confirmedAt: Date | null; itemTotal: number; deliveryFee: number; discount: number; grandTotal: number; totalSavings: number; gstAmount: number; items?: Array<{ unitPrice: number; total: number; discount: number }> }>(order: T): T & { itemCount: number } {
+/** OWNER RULE — the customer sees NOTHING until the admin's final confirmation:
+ *  · unconfirmed order → not listed at all; a bare stub (money zeroed, no lines)
+ *    is returned only for order-id / phone lookups so trackers keep working
+ *  · confirmed order  → ONLY the grand total — no itemised list, no line prices,
+ *    no bill breakdown. Product details live on the estimate / WhatsApp PDF. */
+function redactForCustomer<T extends { confirmedAt: Date | null; itemTotal: number; deliveryFee: number; discount: number; grandTotal: number; totalSavings: number; gstAmount: number; items?: unknown[] }>(order: T): T & { itemCount: number } {
   const itemCount = order.items?.length ?? 0;
-  if (order.confirmedAt) return { ...order, itemCount };
-  return {
-    ...order,
-    itemTotal: 0, deliveryFee: 0, discount: 0, gstAmount: 0, grandTotal: 0, totalSavings: 0,
-    items: [],
-    itemCount,
-  };
+  if (!order.confirmedAt) {
+    return {
+      ...order,
+      itemTotal: 0, deliveryFee: 0, discount: 0, gstAmount: 0, grandTotal: 0, totalSavings: 0,
+      items: [],
+      itemCount,
+    };
+  }
+  return { ...order, itemTotal: 0, deliveryFee: 0, discount: 0, gstAmount: 0, totalSavings: 0, items: [], itemCount };
 }
 
 export async function GET(req: NextRequest) {
@@ -394,15 +400,17 @@ export async function GET(req: NextRequest) {
   const id = sp.get("id");
   const phone = sp.get("phone");
 
-  // logged-in customer's own order history (used by the My Orders page)
+  // logged-in customer's own order history (used by the My Orders page).
+  // OWNER RULE: unconfirmed orders are INVISIBLE to the customer — only orders
+  // the admin has finally confirmed appear here, each with its total amount only.
   if (sp.get("mine") === "1") {
     const customerId = customerFromReq(req);
     if (!customerId) return NextResponse.json({ error: "Please login first" }, { status: 401 });
     const limit = Math.min(50, Math.max(1, parseInt(sp.get("limit") || "50")));
     const orders = await db.order.findMany({
-      where: { customerId }, orderBy: { createdAt: "desc" }, take: limit, include: { items: true },
+      where: { customerId, confirmedAt: { not: null } }, orderBy: { createdAt: "desc" }, take: limit, include: { items: true },
     });
-    return NextResponse.json({ orders: orders.map(redactUnconfirmed) });
+    return NextResponse.json({ orders: orders.map(redactForCustomer) });
   }
 
   if (id) {
@@ -411,12 +419,12 @@ export async function GET(req: NextRequest) {
       include: { items: true },
     });
     if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
-    return NextResponse.json({ order: redactUnconfirmed(order) });
+    return NextResponse.json({ order: redactForCustomer(order) });
   }
   if (phone) {
     const orders = await db.order.findMany({ where: { phone }, orderBy: { createdAt: "desc" }, take: 20, include: { items: true } });
-    return NextResponse.json({ orders: orders.map(redactUnconfirmed) });
+    return NextResponse.json({ orders: orders.map(redactForCustomer) });
   }
   const orders = await db.order.findMany({ orderBy: { createdAt: "desc" }, take: 20, include: { items: true } });
-  return NextResponse.json({ orders: orders.map(redactUnconfirmed) });
+  return NextResponse.json({ orders: orders.map(redactForCustomer) });
 }

@@ -58,6 +58,21 @@ const STATEMENTS: Array<{ table: string; sql: string; column: string }> = [
     sql: `ALTER TABLE "Order" ADD COLUMN IF NOT EXISTS "verifiedBy" TEXT NOT NULL DEFAULT ''`,
   },
   {
+    table: "Order",
+    column: "erpPdfUrl",
+    sql: `ALTER TABLE "Order" ADD COLUMN IF NOT EXISTS "erpPdfUrl" TEXT NOT NULL DEFAULT ''`,
+  },
+  {
+    table: "Order",
+    column: "erpPdfName",
+    sql: `ALTER TABLE "Order" ADD COLUMN IF NOT EXISTS "erpPdfName" TEXT NOT NULL DEFAULT ''`,
+  },
+  {
+    table: "Order",
+    column: "erpPdfAt",
+    sql: `ALTER TABLE "Order" ADD COLUMN IF NOT EXISTS "erpPdfAt" TIMESTAMP(3)`,
+  },
+  {
     table: "SalesPerson",
     column: "warehouseId",
     sql: `ALTER TABLE "SalesPerson" ADD COLUMN IF NOT EXISTS "warehouseId" TEXT NOT NULL DEFAULT ''`,

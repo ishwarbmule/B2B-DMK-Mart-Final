@@ -20,7 +20,8 @@ export function PosModule({ token }: { token: string }) {
   const [customerName, setCustomerName] = useState("");
   const [phone, setPhone] = useState("");
   const [pay, setPay] = useState<"CASH" | "UPI" | "CARD">("CASH");
-  const [docType, setDocType] = useState<"TAX INVOICE" | "ESTIMATE">("TAX INVOICE");
+  // OWNER RULE — this website issues ESTIMATES only (no tax invoices anywhere)
+  const [docType] = useState<"ESTIMATE">("ESTIMATE");
   const [busy, setBusy] = useState(false);
   const [held, setHeld] = useState<PosLine[][]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -96,11 +97,7 @@ export function PosModule({ token }: { token: string }) {
   return (
     <div>
       <ModuleHeader title="POS Billing" sub="Counter sales with instant stock deduction — F2 focuses scan box">
-        <div className="flex overflow-hidden rounded-lg border">
-          {(["TAX INVOICE", "ESTIMATE"] as const).map((t) => (
-            <button key={t} onClick={() => setDocType(t)} className={`px-3 py-2 text-xs font-bold ${docType === t ? "bg-black text-yellow-400" : "bg-white text-gray-500"}`}>{t}</button>
-          ))}
-        </div>
+        <span className="rounded-lg bg-black px-3 py-2 text-xs font-bold text-yellow-400">ESTIMATE</span>
       </ModuleHeader>
 
       <div className="grid gap-4 lg:grid-cols-[1fr_340px]">

@@ -234,6 +234,10 @@ model Order {
   editedAt       DateTime?
   editedBy       String      @default("")
   customerNotifiedAt DateTime?
+  // ERP order PDF — admin-uploaded order document from the other ERP software
+  erpPdfUrl          String    @default("")
+  erpPdfName         String    @default("")
+  erpPdfAt           DateTime?
   shippingStatus String      @default("PENDING")
   status         String      @default("PENDING")
   source         String      @default("WEB")

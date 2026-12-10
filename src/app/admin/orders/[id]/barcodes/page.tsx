@@ -79,6 +79,8 @@ export default async function BarcodeSheetPage({
         phone: order.phone,
         itemCount: order.items.length,
         nextDeliveryAt: order.nextDeliveryAt,
+        // drives the ship-now-only default + the confirmed/pending banner
+        status: order.status,
       }}
       items={order.items.map((it) => ({
         id: it.id,

@@ -350,7 +350,7 @@ export function CatalogView({
                 </div>
               ))}
               <p className="mt-3 text-center text-[11px] text-gray-400">
-                Wholesale prices · Itemised invoice on every dispatch
+                Wholesale prices · Estimate on every dispatch
               </p>
             </>
           ) : (
@@ -378,7 +378,7 @@ export function CatalogView({
                 </div>
               )}
               <p className="mt-3 text-center text-[11px] text-gray-400">
-                Wholesale prices · Itemised invoice on every dispatch
+                Wholesale prices · Estimate on every dispatch
               </p>
             </>
           )}

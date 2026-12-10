@@ -22,7 +22,7 @@ import { db } from "@/lib/db";
 import { requireAdmin, jsonError } from "@/lib/admin-auth";
 import { requireStaff, staffIdentity } from "@/lib/staff-auth";
 import { notifyCustomer } from "@/lib/whatsapp";
-import { unitPriceForLine } from "@/lib/pricing";
+import { unitPriceForLine, piecesForUnit } from "@/lib/pricing";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -221,6 +221,10 @@ export async function POST(req: NextRequest) {
 
       const edits: Array<{ id: string; qty?: number; unitPrice?: number }> = Array.isArray(body.lines) ? body.lines : [];
       const removeIds: string[] = Array.isArray(body.removeItemIds) ? body.removeItemIds : [];
+      // ADD PRODUCTS — the admin can grow the order: each entry becomes a new
+      // OrderItem priced with the SAME owner rules as checkout (PICKUP → buyer's
+      // tier column · DELIVERY → the product's fixed delivery rate).
+      const addRequests: Array<{ productId: string; qty?: number; unitType?: string; unitPrice?: number }> = Array.isArray(body.addLines) ? body.addLines : [];
 
       // original line map (for stock & credit reconciliation on confirmed orders)
       const oldById = new Map(order.items.map((it) => [it.id, it]));
@@ -235,12 +239,52 @@ export async function POST(req: NextRequest) {
         });
       if (!lines.length) return jsonError("Order must keep at least one line");
 
+      // resolve the products the admin wants to ADD — priced at the buyer's own slab
+      const added: Array<{
+        productId: string; sku: string; name: string; image: string; unitType: string; packQty: number;
+        qty: number; pieces: number; unitPrice: number; gst: number; hsn: string; total: number; barcode: string;
+      }> = [];
+      if (addRequests.length) {
+        const ids = [...new Set(addRequests.map((a) => String(a.productId || "")))].filter(Boolean);
+        const products = await db.product.findMany({ where: { id: { in: ids }, active: true } });
+        const pmap = new Map(products.map((p) => [p.id, p]));
+        const tier = order.priceTier || "tier2";
+        for (const a of addRequests) {
+          const p = pmap.get(String(a.productId || ""));
+          if (!p) return jsonError("Product to add not found or inactive");
+          const unitType = ["SINGLE", "PACK", "BULK"].includes(String(a.unitType)) ? String(a.unitType) : "SINGLE";
+          const qty = Math.max(0.01, Number(a.qty) || 1);
+          const ppu = piecesForUnit(unitType, p.packQty, p.piecesPerBox);
+          // the admin may type a custom rate in the edit dialog — an explicit
+          // unitPrice > 0 wins, otherwise the buyer's own slab rules apply
+          const computed = Math.max(0, unitPriceForLine(
+            {
+              tier1: p.tier1, tier2: p.tier2, tier3: p.tier3, tier4: p.tier4, tier5: p.tier5,
+              dealerPrice: p.dealerPrice, deliveryRate: p.deliveryRate, packQty: p.packQty, piecesPerBox: p.piecesPerBox,
+            },
+            tier, unitType, order.fulfillment === "PICKUP" ? "PICKUP" : "DELIVERY",
+          ));
+          const unitPrice = a.unitPrice !== undefined && Number(a.unitPrice) > 0 ? Math.max(0, Number(a.unitPrice)) : computed;
+          if (unitPrice <= 0) return jsonError(`${p.name} has no price set — add a price in Products first`);
+          added.push({
+            productId: p.id, sku: p.sku, name: p.name, image: p.image, unitType, packQty: ppu,
+            qty, pieces: round2(qty * ppu), unitPrice, gst: p.gst, hsn: p.hsn,
+            total: round2(qty * unitPrice),
+            barcode: `${p.sku}-${unitType === "SINGLE" ? "S" : unitType === "PACK" ? "P" : "B"}${ppu}`,
+          });
+        }
+      }
+
       // ── CONFIRMED orders: reconcile live stock + buyer credit automatically ──
       let creditedDelta = 0;
       let stockError = "";
       if (wasConfirmed) {
         const warehouses = await db.warehouse.findMany({ where: { active: true }, orderBy: [{ isDefault: "desc" }, { sortOrder: "asc" }], include: { stocks: true } });
-        const productIds = new Set<string>([...lines.map((l) => l.productId), ...order.items.filter((it) => removeIds.includes(it.id)).map((it) => it.productId)]);
+        const productIds = new Set<string>([
+          ...lines.map((l) => l.productId),
+          ...order.items.filter((it) => removeIds.includes(it.id)).map((it) => it.productId),
+          ...added.map((a) => a.productId),
+        ]);
         const products = await db.product.findMany({ where: { id: { in: [...productIds] } }, select: { id: true, stock: true } });
         const pmap = new Map(products.map((p) => [p.id, p]));
 
@@ -289,6 +333,38 @@ export async function POST(req: NextRequest) {
             }
           }
 
+          // ADDED lines ship now on a confirmed order — live-stock guard (per
+          // product, all added entries summed) then decrement like confirm does
+          if (!stockError && added.length) {
+            const servingId2 = order.warehouseId || order.pickupWarehouseId;
+            const orderedWhs = servingId2
+              ? [...warehouses].sort((x, y) => (x.id === servingId2 ? -1 : 0) - (y.id === servingId2 ? -1 : 0))
+              : warehouses;
+            const addedPieces = new Map<string, number>();
+            for (const a of added) addedPieces.set(a.productId, (addedPieces.get(a.productId) ?? 0) + a.pieces);
+            for (const [pid, pcs] of addedPieces) {
+              const live = Math.max(0, Math.round(pmap.get(pid)?.stock ?? 0));
+              if (live < pcs) {
+                stockError = `Not enough stock for ${added.find((a) => a.productId === pid)?.name ?? pid} — only ${live} left. Edit rejected, nothing saved.`;
+                break;
+              }
+            }
+            if (!stockError) {
+              for (const a of added) {
+                decProduct.push({ productId: a.productId, pieces: a.pieces });
+                let remaining = a.pieces;
+                for (const w of orderedWhs) {
+                  if (remaining <= 0) break;
+                  const ws = w.stocks.find((s) => s.productId === a.productId);
+                  if (!ws || ws.qty <= 0) continue;
+                  const dec = Math.min(ws.qty, Math.ceil(remaining));
+                  decWarehouse.push({ wsId: ws.id, qty: dec });
+                  remaining -= dec;
+                }
+              }
+            }
+          }
+
           for (const d of decProduct) await db.product.update({ where: { id: d.productId }, data: { stock: { decrement: d.pieces } } }).catch(() => {});
           for (const d of decWarehouse) await db.warehouseStock.update({ where: { id: d.wsId }, data: { qty: { decrement: d.qty } } }).catch(() => {});
           for (const i of incProduct) await db.product.update({ where: { id: i.productId }, data: { stock: { increment: i.pieces } } }).catch(() => {});
@@ -309,7 +385,18 @@ export async function POST(req: NextRequest) {
       }
       if (removeIds.length) await db.orderItem.deleteMany({ where: { id: { in: removeIds }, orderId: order.id } });
 
-      const t = recomputeTotals(order, lines.map((l) => ({ total: l.total, pieces: l.pieces, qty: l.qty, unitType: l.unitType })));
+      // persist ADDED lines — a confirmed order keeps shipping order: serials
+      // continue after the highest existing one; pending orders get serials at Confirm
+      if (added.length) {
+        let serial = order.items.reduce((mx, it) => Math.max(mx, it.serialNo || 0), 0);
+        for (const a of added) {
+          await db.orderItem.create({
+            data: { ...a, orderId: order.id, serialNo: wasConfirmed ? ++serial : 0, lineStatus: "OK", plannedNote: "" },
+          });
+        }
+      }
+
+      const t = recomputeTotals(order, [...lines, ...added].map((l) => ({ total: l.total, pieces: l.pieces, qty: l.qty, unitType: l.unitType })));
       const actor = await actorName(req);
       const updated = await db.order.update({
         where: { id: order.id },
@@ -324,7 +411,7 @@ export async function POST(req: NextRequest) {
         },
         include: { items: { orderBy: { id: "asc" } } },
       });
-      await db.activityLog.create({ data: { action: "UPDATE", entity: "order", entityId: order.id, detail: `Order ${order.invoiceNo} edited ${wasConfirmed ? "after confirm (stock & credits reconciled" + (creditedDelta ? ` ${creditedDelta >= 0 ? "+" : ""}₹${round2(creditedDelta)}` : "") + ")" : "before confirm"} — new total ₹${t.grandTotal}` } });
+      await db.activityLog.create({ data: { action: "UPDATE", entity: "order", entityId: order.id, detail: `Order ${order.invoiceNo} edited${added.length ? ` (+${added.length} product${added.length === 1 ? "" : "s"} added)` : ""} ${wasConfirmed ? "after confirm (stock & credits reconciled" + (creditedDelta ? ` ${creditedDelta >= 0 ? "+" : ""}₹${round2(creditedDelta)}` : "") + ")" : "before confirm"} — new total ₹${t.grandTotal}` } });
       return NextResponse.json({ ok: true, order: updated });
     }
 
@@ -696,7 +783,35 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, order: updated, channel: wa.channel, demo: wa.demo, preview: text });
     }
 
-    return jsonError("Unknown action — use verify | edit | confirm | plan-next | plan-oos | swap-product | confirm-planned | send-updated");
+    if (action === "send-pdf") {
+      // SEND THE UPLOADED ERP ORDER PDF — the admin uploaded the order document
+      // exported from the other ERP software; this messages the buyer with the
+      // download link (and stamps customerNotifiedAt like send-updated does).
+      const order = await loadOrder(body.orderId);
+      if (!order) return jsonError("Order not found", 404);
+      if (!order.erpPdfUrl) return jsonError("No ERP PDF uploaded for this order yet — upload it first");
+      if (!order.phone) return jsonError("Order has no phone number to send to");
+      const extraNote = String(body.message || "").slice(0, 300);
+      const text = [
+        `*DMK Mart — Order ${order.invoiceNo}*`,
+        `Hello ${order.customerName},`,
+        extraNote || "Here is your official order document (PDF):",
+        order.erpPdfUrl,
+        order.confirmedAt ? `Order Total: ₹${num2(order.grandTotal)}` : "",
+        "",
+        "Thank you for ordering with DMK Mart!",
+      ].filter(Boolean).join("\n");
+      const wa = await notifyCustomer(order.phone, text);
+      const updated = await db.order.update({
+        where: { id: order.id },
+        data: { customerNotifiedAt: new Date() },
+        include: { items: { orderBy: { id: "asc" } } },
+      });
+      await db.activityLog.create({ data: { action: "UPDATE", entity: "order", entityId: order.id, detail: `ERP order PDF sent to ${order.phone} (${wa.channel}${wa.demo ? " · demo" : ""}) — ${order.erpPdfName || order.erpPdfUrl}` } });
+      return NextResponse.json({ ok: true, order: updated, channel: wa.channel, demo: wa.demo, preview: text });
+    }
+
+    return jsonError("Unknown action — use verify | edit | confirm | plan-next | plan-oos | swap-product | confirm-planned | send-updated | send-pdf");
   } catch (e) {
     return jsonError(e instanceof Error ? e.message.slice(0, 300) : "Flow failed", 400);
   }

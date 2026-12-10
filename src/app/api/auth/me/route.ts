@@ -72,20 +72,18 @@ export async function GET(req: NextRequest) {
   const ranked = rankWarehousesForBuyer(warehouses, customer.city, customer.pincode);
   const nearest = ranked[0] ?? null;
 
+  // OWNER RULE: unconfirmed orders are invisible to the customer — the account
+  // page lists only orders the admin finally confirmed, total amount only.
   const orders = await db.order.findMany({
-    where: { customerId }, orderBy: { createdAt: "desc" }, take: 10, include: { items: true },
+    where: { customerId, confirmedAt: { not: null } }, orderBy: { createdAt: "desc" }, take: 10, include: { items: true },
   });
-  // hide the bill AND the order lines until the admin confirms the order (owner rule)
-  const safeOrders = orders.map((o) =>
-    o.confirmedAt
-      ? { ...o, itemCount: o.items.length }
-      : {
-          ...o,
-          itemTotal: 0, deliveryFee: 0, discount: 0, gstAmount: 0, grandTotal: 0, totalSavings: 0,
-          items: [],
-          itemCount: o.items.length,
-        },
-  );
+  // confirmed orders → ONLY the grand total (no itemised list, no breakdown)
+  const safeOrders = orders.map((o) => ({
+    ...o,
+    itemTotal: 0, deliveryFee: 0, discount: 0, gstAmount: 0, totalSavings: 0,
+    items: [],
+    itemCount: o.items.length,
+  }));
   return withFreshGateCookie(NextResponse.json({
     customer: {
       id: customer.id, name: customer.name, shopName: customer.shopName, phone: customer.phone,

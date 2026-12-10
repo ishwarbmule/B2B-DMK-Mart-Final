@@ -35,7 +35,7 @@ interface TextDef { key: string; label: string; long?: boolean; hint?: string }
 
 const LOGIN_TEXTS: TextDef[] = [
   { key: "login.topline", label: "Top bar — right-side line" },
-  { key: "login.usp.chips", label: "Slider — USP chips (comma-separated)", hint: "e.g. Tier wholesale pricing,Two ready warehouses,GST invoices" },
+  { key: "login.usp.chips", label: "Slider — USP chips (comma-separated)", hint: "e.g. Tier wholesale pricing,Two ready warehouses,Door-step delivery" },
   { key: "login.panel.strip", label: "Sign-in card — yellow strip text", long: true },
   { key: "login.register.note", label: "Create-account — bottom note", long: true },
   { key: "login.regdone.text", label: "Account-created card — message", long: true },

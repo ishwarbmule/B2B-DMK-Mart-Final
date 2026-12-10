@@ -213,7 +213,7 @@ export function ReferOrdersModule({ token }: { token: string }) {
       <div className="overflow-x-auto rounded-xl border bg-white">
         <table className="w-full text-left text-xs">
           <thead><tr className="border-b bg-gray-50 text-[10px] uppercase text-gray-500">
-            <th className="px-3 py-2.5 font-bold">Invoice</th><th className="px-3 py-2.5 font-bold">Customer</th><th className="px-3 py-2.5 font-bold">Salesperson</th><th className="px-3 py-2.5 font-bold">Amount</th><th className="px-3 py-2.5 font-bold">Status</th>
+            <th className="px-3 py-2.5 font-bold">Estimate</th><th className="px-3 py-2.5 font-bold">Customer</th><th className="px-3 py-2.5 font-bold">Salesperson</th><th className="px-3 py-2.5 font-bold">Amount</th><th className="px-3 py-2.5 font-bold">Status</th>
           </tr></thead>
           <tbody>
             {filtered.map((o) => (
