@@ -123,6 +123,9 @@ export async function POST(req: NextRequest) {
       readyOnly: !!body.readyOnly,
       includeOutOfStock: !!body.includeOutOfStock,
       showPrices: body.showPrices !== false,
+      showDeliveryRate: body.showDeliveryRate === true,
+      oosShowStock: body.oosShowStock !== false,   // default: show the OOS chip
+      oosShowPrices: body.oosShowPrices !== false, // default: OOS cards keep prices
       tier: typeof body.tier === "string" ? body.tier : "dealer",
       // "all" = print EVERYTHING that matches — the whole godown catalog, no
       // product-count cap (owner's rule); numeric values clamp 10..250
