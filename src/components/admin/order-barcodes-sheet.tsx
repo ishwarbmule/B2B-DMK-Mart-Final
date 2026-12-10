@@ -16,9 +16,14 @@
  *   ┌───────────────────────┬───┐
  *   │   <company name>      │ S │  ← custom top text
  *   │     [ BARCODE ]       │ R │
- *   │  ₹998   ₹599 (strike) │ K │  ← chosen price × multiplier BIG · MRP struck
+ *   │   <product name>      │ K │  ← product name BELOW the barcode
+ *   │  ₹998   ₹599 (strike) │ · │  ← chosen price × multiplier BIG · MRP struck
  *   │  +91 93… · dmkmart.in │ · │  ← custom contact + website · SR + SKU strip
  *   └───────────────────────┴───┘
+ *
+ * PRINT COUNT — OWNER RULE: one label per PIECE, not per order line. A line of
+ * qty 6 prints 6 labels; a PACK line (1 pack × 6 pieces) also prints 6. Switch
+ * to "per line" to print exactly one label per order line instead.
  */
 import { useEffect, useState } from "react";
 import { Printer, Settings2 } from "lucide-react";
@@ -37,11 +42,11 @@ const TOKEN_SIZES: LabelSize[] = ["a4", "50x25", "50x38", "40x30", "30x20"];
 const XD_OPTIONS = [0.25, 0.375, 0.5] as const;
 
 /** per-size type scale so the SAME layout works from 30×20 micro to 50×38 roomy */
-const THERMAL_STYLE: Record<Exclude<LabelSize, "a4">, { brand: number; bar: number; sale: number; mrp: number; phone: number; strip: number }> = {
-  "50x25": { brand: 2.7, bar: 8, sale: 3.2, mrp: 2.1, phone: 1.9, strip: 1.7 },
-  "50x38": { brand: 3.3, bar: 12, sale: 4.2, mrp: 2.6, phone: 2.3, strip: 1.9 },
-  "40x30": { brand: 2.8, bar: 10, sale: 3.6, mrp: 2.3, phone: 2.0, strip: 1.8 },
-  "30x20": { brand: 2.3, bar: 6, sale: 2.7, mrp: 1.8, phone: 1.6, strip: 1.5 },
+const THERMAL_STYLE: Record<Exclude<LabelSize, "a4">, { brand: number; bar: number; name: number; sale: number; mrp: number; phone: number; strip: number }> = {
+  "50x25": { brand: 2.7, bar: 8, name: 1.9, sale: 3.2, mrp: 2.1, phone: 1.9, strip: 1.7 },
+  "50x38": { brand: 3.3, bar: 12, name: 2.5, sale: 4.2, mrp: 2.6, phone: 2.3, strip: 1.9 },
+  "40x30": { brand: 2.8, bar: 10, name: 2.1, sale: 3.6, mrp: 2.3, phone: 2.0, strip: 1.8 },
+  "30x20": { brand: 2.3, bar: 6, name: 1.6, sale: 2.7, mrp: 1.8, phone: 1.6, strip: 1.5 },
 };
 
 /** Where the printed price comes from — "orderPrice" is this order's own line price. */
@@ -114,25 +119,29 @@ export function OrderBarcodeSheet({
   const [labelSite, setLabelSite] = useState("");
   const [sourceId, setSourceId] = useState<OrderPriceSource>("orderPrice");
   const [multiplier, setMultiplier] = useState<number>(1);
+  // OWNER RULE (default): one barcode per PIECE — qty 6 prints 6 labels, a
+  // 1×6 pack prints 6 too. "Per line" prints one label per order line instead.
+  const [perPiece, setPerPiece] = useState(true);
   const [showSetup, setShowSetup] = useState(false);
 
   useEffect(() => {
     // restore the owner's saved label settings — shared with the Barcode Studio
-    let saved: { labelName?: string; labelPhone?: string; labelSite?: string; sourceId?: string; multiplier?: number } = {};
+    let saved: { labelName?: string; labelPhone?: string; labelSite?: string; sourceId?: string; multiplier?: number; perPiece?: boolean } = {};
     try { saved = JSON.parse(localStorage.getItem(LS_KEY) || "{}"); } catch { /* fresh device */ }
     if (saved.labelName) setLabelName(saved.labelName);
     if (saved.labelPhone) setLabelPhone(saved.labelPhone);
     if (saved.labelSite) setLabelSite(saved.labelSite);
     if (saved.sourceId && PRICE_SOURCES.some((s) => s.id === saved.sourceId)) setSourceId(saved.sourceId as OrderPriceSource);
     if (saved.multiplier === 1 || saved.multiplier === 2) setMultiplier(saved.multiplier);
+    if (typeof saved.perPiece === "boolean") setPerPiece(saved.perPiece);
     if (!saved.labelSite && typeof window !== "undefined") setLabelSite(window.location.host);
   }, []);
 
   // persist label settings so the owner types them once (same key as the studio)
   useEffect(() => {
     if (!labelName && !labelPhone && !labelSite) return;
-    localStorage.setItem(LS_KEY, JSON.stringify({ labelName, labelPhone, labelSite, sourceId, multiplier }));
-  }, [labelName, labelPhone, labelSite, sourceId, multiplier]);
+    localStorage.setItem(LS_KEY, JSON.stringify({ labelName, labelPhone, labelSite, sourceId, multiplier, perPiece }));
+  }, [labelName, labelPhone, labelSite, sourceId, multiplier, perPiece]);
 
   const thermal = size !== "a4";
   const dim = thermal ? SIZES[size as Exclude<LabelSize, "a4">] : null;
@@ -160,10 +169,19 @@ export function OrderBarcodeSheet({
   };
   const lineMrp = (it: OrderLine) => Number(products[it.productId]?.mrp) || 0;
 
-  const labels = items.map((it, i) => {
+  /** labels to print for one order line — per PIECE (qty, packs expanded) by
+   *  default, one per line in "per line" mode. Never below 1. */
+  const lineCopies = (it: OrderLine) => {
+    const q = Math.max(1, Math.round(Number(it.qty) || 1));
+    const packFactor = perPiece && (it.unitType || "").toUpperCase() === "PACK" ? Math.max(1, Math.round(Number(it.packQty) || 1)) : 1;
+    return q * packFactor;
+  };
+  const totalLabels = items.reduce((s, it) => s + lineCopies(it), 0);
+
+  const labels = items.flatMap((it, i) => {
     const sr = it.serialNo || i + 1;
     const code = `DMK${String(sr).padStart(3, "0")}${invoiceDigits}`;
-    return { it, sr, code };
+    return Array.from({ length: lineCopies(it) }, (_v, c) => ({ it, sr, code, key: `${it.id}-${c}` }));
   });
 
   /** width available for the barcode inside a thermal label (mm) */
@@ -192,10 +210,10 @@ export function OrderBarcodeSheet({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-xs font-bold text-gray-700">
-              Barcode labels · {order.invoiceNo} · {items.length} labels · format <b>{size === "a4" ? "A4 sheet" : `${dim!.w}×${dim!.h} mm thermal`}</b>
+              Barcode labels · {order.invoiceNo} · {items.length} products → {totalLabels} labels ({perPiece ? "per piece" : "per line"}) · format <b>{size === "a4" ? "A4 sheet" : `${dim!.w}×${dim!.h} mm thermal`}</b>
             </p>
             <p className="text-[10px] text-gray-400">
-              Every label: {brand} → barcode → price ({PRICE_SOURCES.find((s) => s.id === sourceId)?.label} × {multiplier}) + MRP → {footer || brand} · SR + SKU sideways
+              Every label: {brand} → barcode → product name → price ({PRICE_SOURCES.find((s) => s.id === sourceId)?.label} × {multiplier}) + MRP → {footer || brand} · SR + SKU sideways
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -206,6 +224,17 @@ export function OrderBarcodeSheet({
                 className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${s === size ? "bg-black text-yellow-400" : "border border-gray-300 bg-white text-gray-600 hover:border-yellow-400"}`}
               >
                 {s === "a4" ? "A4 sheet" : `${SIZES[s as Exclude<LabelSize, "a4">].w}×${SIZES[s as Exclude<LabelSize, "a4">].h}`}
+              </button>
+            ))}
+            <span className="ml-1 text-[10px] font-bold text-gray-400">Barcodes per:</span>
+            {[true, false].map((v) => (
+              <button
+                key={String(v)}
+                onClick={() => setPerPiece(v)}
+                title={v ? "One label per PIECE — qty 6 prints 6 labels (packs expanded)" : "One label per order line"}
+                className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${perPiece === v ? "bg-yellow-400 text-black" : "border border-gray-300 bg-white text-gray-600 hover:border-yellow-400"}`}
+              >
+                {v ? "Piece" : "Line"}
               </button>
             ))}
             {thermal && (
@@ -280,18 +309,20 @@ export function OrderBarcodeSheet({
       {thermal ? (
         /* ── thermal labels — one per page, exact mm, edge-to-edge, all centered ── */
         <div>
-          {labels.map(({ it, sr, code }) => {
+          {labels.map(({ it, sr, code, key }) => {
             const price = linePrice(it);
             const mrp = lineMrp(it);
             return (
-              <div key={it.id} className="bc-label relative mx-auto flex overflow-hidden border border-dashed border-gray-300 print:border-0 print:border-none"
+              <div key={key} className="bc-label relative mx-auto flex overflow-hidden border border-dashed border-gray-300 print:border-0 print:border-none"
                 style={{ width: `${dim!.w}mm`, height: `${dim!.h}mm`, padding: "1.2mm", gap: "0.8mm" }}>
-                {/* main centered column: brand → barcode → price+MRP → contact+website */}
+                {/* main centered column: brand → barcode → product name → price+MRP → contact+website */}
                 <div className="flex min-w-0 flex-1 flex-col items-center justify-between text-center">
                   <p className="font-black uppercase leading-none tracking-wide" style={{ fontSize: `${ts!.brand}mm` }}>{brand}</p>
                   <div className="flex justify-center" style={{ marginTop: "0.4mm" }}>
                     <OrderBarcode value={code} xd={xd} barHeightMm={ts!.bar} compact fitMm={barFitMm} />
                   </div>
+                  {/* product name — BELOW the barcode, ABOVE the price */}
+                  <p className="w-full truncate font-bold leading-none" style={{ fontSize: `${ts!.name}mm` }} title={it.name}>{it.name}</p>
                   {/* chosen price big · MRP smaller with strikethrough */}
                   <p className="flex items-baseline justify-center gap-1 leading-none" style={{ marginTop: "0.4mm" }}>
                     <span className="font-black" style={{ fontSize: `${ts!.sale}mm` }}>{inr(price)}</span>
@@ -320,20 +351,22 @@ export function OrderBarcodeSheet({
           {/* order header label */}
           <div className="mb-4 rounded-xl border-2 border-black p-4 text-center">
             <p className="text-lg font-black uppercase">{brand}{footer ? ` · ${footer}` : ""}</p>
-            <p className="text-[11px] text-gray-600">ORDER {order.invoiceNo} · {order.customerName} · {order.phone} · {order.itemCount} labels</p>
+            <p className="text-[11px] text-gray-600">ORDER {order.invoiceNo} · {order.customerName} · {order.phone} · {totalLabels} labels ({items.length} products)</p>
             <div className="mt-2 flex justify-center"><OrderBarcode value={`DMK${invoiceDigits}`} xd={xd} barHeightMm={12} /></div>
           </div>
 
           {/* per-line labels — identical layout to the thermal rolls, centered */}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 print:grid-cols-3 print:gap-2">
-            {labels.map(({ it, sr, code }) => {
+            {labels.map(({ it, sr, code, key }) => {
               const price = linePrice(it);
               const mrp = lineMrp(it);
               return (
-                <div key={it.id} className={`bc-card relative flex overflow-hidden rounded-xl border-2 ${it.lineStatus === "NEXT_PLAN" ? "border-dashed border-blue-400 bg-blue-50" : "border-black"}`}>
+                <div key={key} className={`bc-card relative flex overflow-hidden rounded-xl border-2 ${it.lineStatus === "NEXT_PLAN" ? "border-dashed border-blue-400 bg-blue-50" : "border-black"}`}>
                   <div className="flex min-w-0 flex-1 flex-col items-center justify-between gap-0.5 p-2 text-center">
                     <p className="text-[13px] font-black uppercase tracking-wide">{brand}</p>
                     <div className="flex w-full justify-center px-1"><OrderBarcode value={code} xd={xd} barHeightMm={10} compact fitMm={54} /></div>
+                    {/* product name — BELOW the barcode, ABOVE the price */}
+                    <p className="w-full truncate text-[11px] font-bold leading-tight" title={it.name}>{it.name}</p>
                     <p className="flex items-baseline justify-center gap-1.5 leading-none">
                       <span className="text-[15px] font-black">{inr(price)}</span>
                       {mrp > price && <span className="text-[10px] font-medium text-gray-500 line-through">{inr(mrp)}</span>}

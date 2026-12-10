@@ -51,7 +51,8 @@ const inr = (n: number) =>
  *   ┌───────────────────────┬───┐
  *   │   <company name>      │ S │   ← custom top text (any name the owner wants)
  *   │     [ BARCODE ]       │ R │
- *   │  ₹998   ₹599 (strike) │ K │  ← sellable price BIG (chosen source × multiplier)
+ *   │   <product name>      │ K │   ← product name BELOW the barcode, ABOVE the price
+ *   │  ₹998   ₹599 (strike) │ · │  ← sellable price BIG (chosen source × multiplier)
  *   │  +91 93… · dmkmart.in │ · │  ← custom contact + website beside it · SKU strip
  *   └───────────────────────┴───┘
  * Used by the Barcode Studio preview AND the order barcode print sheet.
@@ -92,6 +93,8 @@ export function BarcodeLabel({
         <div className="flex w-full justify-center overflow-hidden">
           <Code39Svg value={value} height={height} moduleWidth={moduleWidth} showText />
         </div>
+        {/* product name — BELOW the barcode, ABOVE the price */}
+        {name ? <p className="w-full truncate text-[11px] font-bold leading-tight text-gray-800">{name}</p> : null}
         <p className="flex items-baseline justify-center gap-1.5 leading-none">
           <span className="text-[15px] font-black text-gray-900">{inr(price)}</span>
           {mrp > price && <span className="text-[10px] font-medium text-gray-500 line-through">{inr(mrp)}</span>}
@@ -108,8 +111,6 @@ export function BarcodeLabel({
           </span>
         </div>
       )}
-      {/* name kept for accessibility/tooltip only — the owner's label spec is brand+code+price+phone */}
-      <span className="hidden">{name}</span>
     </div>
   );
 }
