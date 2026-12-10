@@ -319,7 +319,7 @@ export function BarcodeStudio({ token }: { token: string }) {
           <div className="rounded-xl border bg-white p-4">
             <p className="text-xs font-bold text-gray-700">Label Sheet Preview</p>
             <p className="mb-3 text-[11px] text-gray-400">
-              {totalLabels} labels · {preset.label} · custom name → barcode → price ({PRICE_SOURCES.find((s) => s.id === sourceId)?.label} × {multiplier}) + MRP · contact + website · SKU sideways
+              {totalLabels} labels · {preset.label} · custom name → barcode → product name → price ({PRICE_SOURCES.find((s) => s.id === sourceId)?.label} × {multiplier}) + MRP · contact + website · SKU sideways
             </p>
             {selCount === 0 ? (
               <div className="rounded-lg border border-dashed p-8 text-center text-xs text-gray-400">Select products from the list to build the label sheet.</div>
