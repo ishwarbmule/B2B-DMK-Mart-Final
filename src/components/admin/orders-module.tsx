@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import {
   ChevronDown, ChevronRight, Printer, RefreshCcw, Search, MessageCircle, Barcode, KeyRound,
   PackageCheck, Clock3, PencilLine, CheckCheck, IndianRupee, Wallet, Send, PackageOpen, ClipboardCheck,
+  FileText, Plus, Upload, Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, ModuleHeader, StatusBadge } from "./ui-bits";
@@ -56,10 +57,17 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
   const [stock, setStock] = useState<StockCheck | null>(null);
   const [stockFor, setStockFor] = useState<string | null>(null);
   const [editOpen, setEditOpen] = useState(false);
-  const [editLines, setEditLines] = useState<Array<{ id: string; qty: number; unitPrice: number; name: string; remove?: boolean }>>([]);
+  const [editLines, setEditLines] = useState<Array<{ id: string; qty: number; unitPrice: number; name: string; remove?: boolean; added?: boolean; productId?: string }>>([]);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [nextDate, setNextDate] = useState("");
   const [busy, setBusy] = useState(false);
+  // ADD PRODUCTS inside the edit dialog — in-stock product search (same source as swap)
+  const [addQ, setAddQ] = useState("");
+  const [addHits, setAddHits] = useState<Array<{ id: string; name: string; sku: string; image: string; dealerPrice: number; stock: number }>>([]);
+  // ERP order PDF (uploaded from the other ERP software) + send-to-customer
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfTarget, setPdfTarget] = useState<string | null>(null);
+  const pdfFileRef = useRef<HTMLInputElement>(null);
   // vendor-acquiring plan (plan-oos) + send-updated-order-list
   const [planOpen, setPlanOpen] = useState(false);
   const [planNote, setPlanNote] = useState("");
@@ -146,6 +154,8 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
   const startEdit = () => {
     if (!stock) return;
     setEditLines(stock.lines.map((l) => ({ id: l.id, qty: l.qty, unitPrice: l.unitPrice, name: l.name })));
+    setAddQ("");
+    setAddHits([]);
     setEditOpen(true);
   };
 
@@ -157,8 +167,9 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
         method: "POST",
         body: JSON.stringify({
           action: "edit", orderId: stockFor,
-          lines: editLines.filter((l) => !l.remove).map((l) => ({ id: l.id, qty: Number(l.qty), unitPrice: Number(l.unitPrice) })),
-          removeItemIds: editLines.filter((l) => l.remove).map((l) => l.id),
+          lines: editLines.filter((l) => !l.remove && !l.added).map((l) => ({ id: l.id, qty: Number(l.qty), unitPrice: Number(l.unitPrice) })),
+          removeItemIds: editLines.filter((l) => l.remove && !l.added).map((l) => l.id),
+          addLines: editLines.filter((l) => l.added && !l.remove).map((l) => ({ productId: l.productId, qty: Number(l.qty), unitPrice: Number(l.unitPrice) })),
         }),
       });
       toast.success("Order updated — totals recalculated");
@@ -170,6 +181,33 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Edit failed");
     } finally { setBusy(false); }
+  };
+
+  /* ── ADD PRODUCT search (edit dialog) — in-stock products at the order's godown ── */
+  useEffect(() => {
+    if (!editOpen) { setAddHits([]); return; }
+    const t = setTimeout(() => {
+      const params = new URLSearchParams({ q: addQ, stocked: "1", limit: "8" });
+      if (stock?.order.warehouseId) params.set("warehouseId", stock.order.warehouseId);
+      fetch(`/api/admin/products?${params}`, { headers: { authorization: `Bearer ${token}` } })
+        .then((r) => r.json())
+        .then((d) => setAddHits((d.rows ?? []).map((r: Record<string, unknown>) => ({
+          id: String(r.id), name: String(r.name), sku: String(r.sku), image: String(r.image ?? ""),
+          dealerPrice: Number(r.dealerPrice ?? 0), stock: Number(r.stock ?? 0),
+        }))))
+        .catch(() => setAddHits([]));
+    }, 250);
+    return () => clearTimeout(t);
+  }, [editOpen, addQ, stock, token]);
+
+  /** add a product line into the edit list (price prefilled from the catalog hint —
+   *  the server re-prices with the buyer's own slab unless the admin overrides) */
+  const addProductToEdit = (h: { id: string; name: string; dealerPrice: number }) => {
+    setEditLines((ls) => {
+      const ex = ls.find((l) => l.added && l.productId === h.id);
+      if (ex) return ls.map((l) => (l === ex ? { ...l, qty: l.qty + 1 } : l));
+      return [...ls, { id: `new-${h.id}`, qty: 1, unitPrice: h.dealerPrice, name: h.name, added: true, productId: h.id }];
+    });
   };
 
   const confirmOrder = async () => {
@@ -340,6 +378,51 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
     }
   };
 
+  /* ── ERP ORDER PDF — upload the document exported from the other ERP software,
+     open it, send its link to the buyer, or remove it ── */
+  const pickPdf = (o: OrderRow) => {
+    setPdfTarget(o.id);
+    pdfFileRef.current?.click();
+  };
+
+  const onPdfFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    const id = pdfTarget;
+    e.target.value = "";
+    if (!f || !id) return;
+    const o = rows.find((r) => r.id === id);
+    if (!o) return;
+    setPdfBusy(true);
+    call(`/api/admin/orders/${id}/pdf`, { method: "POST", body: (() => { const fd = new FormData(); fd.append("file", f); return fd; })() })
+      .then((d: { name?: string }) => { toast.success(`ERP PDF attached — ${d.name || "file uploaded"}`); load(); })
+      .catch((err: unknown) => toast.error(err instanceof Error ? err.message : "Upload failed"))
+      .finally(() => { setPdfBusy(false); setPdfTarget(null); });
+  };
+
+  const sendPdf = async (o: OrderRow) => {
+    setPdfBusy(true);
+    try {
+      const d = await call("/api/admin/orders-flow", { method: "POST", body: JSON.stringify({ action: "send-pdf", orderId: o.id }) });
+      if (d.demo) toast.info(`PDF link ready for ${o.phone} — gateway is in demo mode, message logged`);
+      else toast.success(`PDF sent to ${o.phone} via ${d.channel}`);
+      load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Send failed");
+    } finally { setPdfBusy(false); }
+  };
+
+  const removePdf = async (o: OrderRow) => {
+    if (!confirm(`Remove the attached ERP PDF from ${o.invoiceNo}?`)) return;
+    setPdfBusy(true);
+    try {
+      await call(`/api/admin/orders/${o.id}/pdf`, { method: "DELETE" });
+      toast.success("ERP PDF removed");
+      load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Remove failed");
+    } finally { setPdfBusy(false); }
+  };
+
   const toggleWa = (o: OrderRow) => {
     if (waPanel === o.id) { setWaPanel(null); return; }
     setWaPanel(o.id);
@@ -385,7 +468,7 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
           <input
             value={q}
             onChange={(e) => { setQ(e.target.value); setPage(1); }}
-            placeholder="Search invoice / phone / OTP…"
+            placeholder="Search estimate / phone / OTP…"
             className="h-9 w-56 rounded-lg border pl-8 text-xs outline-none focus:border-yellow-400"
           />
         </div>
@@ -408,7 +491,7 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
         {([
           ["", "All Orders", "Order Management", "bg-black text-yellow-400"],
           ["to_verify", "1 · To Verify", "Waiting for the warehouse check", "bg-amber-500 text-white"],
-          ["ready", "2 · Ready to Confirm", "Warehouse verified — confirm + WhatsApp the invoice", "bg-emerald-600 text-white"],
+          ["ready", "2 · Ready to Confirm", "Warehouse verified — confirm + WhatsApp the estimate", "bg-emerald-600 text-white"],
           ["planned", "3 · Planned (Out of Stock)", "Next-trip lines — refill, re-verify, confirm", "bg-blue-600 text-white"],
         ] as const).map(([v, label, hint, chip]) => (
           <button
@@ -422,7 +505,7 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
         ))}
         <span className="ml-auto text-[11px] text-gray-400">
           {flow === "to_verify" && "The warehouse manager ticks what is in stock — verified orders move to section 2."}
-          {flow === "ready" && "Confirm the order, then Send Invoice / Updated List on WhatsApp."}
+          {flow === "ready" && "Confirm the order, then Send Estimate / Updated List on WhatsApp."}
           {flow === "planned" && "Refill material in Warehouse Stock → manager re-verifies → Confirm Planned Lines → WhatsApp the customer for the next trip."}
           {flow === "" && "Working sub-sections on the left — the pipeline: verify → confirm → planned."}
         </span>
@@ -432,7 +515,7 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
         <table className="w-full text-xs">
           <thead className="bg-gray-50 text-left text-[12px] font-medium text-gray-500">
             <tr>
-              <th className="px-3 py-2.5">Invoice</th>
+              <th className="px-3 py-2.5">Estimate</th>
               <th className="px-3 py-2.5">Customer</th>
               <th className="px-3 py-2.5">Items</th>
               <th className="px-3 py-2.5">OTP</th>
@@ -510,7 +593,7 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
                         href={`/admin/orders/${o.id}/invoice?token=${token}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        title="Print A4 invoice (serials + next-delivery note)"
+                        title="Print A4 estimate (serials + next-delivery note)"
                         className="rounded-md border p-1.5 hover:bg-gray-100"
                       >
                         <Printer className="h-3.5 w-3.5" />
@@ -519,7 +602,7 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
                         href={`/admin/orders/${o.id}/barcodes?token=${token}`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        title="Print order barcode sheet (serial · MRP · price)"
+                        title="Print barcodes — exact labels per the final confirmed order"
                         className="rounded-md border p-1.5 hover:bg-gray-100"
                       >
                         <Barcode className="h-3.5 w-3.5" />
@@ -601,6 +684,40 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
                         {o.couponCode && (<><span>·</span><span className="font-bold text-emerald-600">Coupon {o.couponCode}</span></>)}
                         <button onClick={() => patch(o.id, { shippingStatus: "IN_TRANSIT" }, "Marked in transit")} className="ml-auto rounded-md border px-2 py-1 font-semibold hover:bg-white">Mark In-Transit</button>
                         <button onClick={() => patch(o.id, { shippingStatus: "DELIVERED", status: "DELIVERED" }, "Marked delivered")} className="rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 font-semibold text-emerald-700 hover:bg-emerald-100">Mark Delivered</button>
+                      </div>
+
+                      {/* ── ERP ORDER PDF — the order document exported from the other ERP software ── */}
+                      <div className="mt-2 rounded-lg border-2 border-dashed border-yellow-400 bg-yellow-50/40 p-2.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="flex items-center gap-1.5 text-xs font-semibold text-gray-900">
+                            <FileText className="h-4 w-4 text-yellow-600" /> ERP Order PDF
+                          </p>
+                          {o.erpPdfUrl ? (
+                            <>
+                              <a href={o.erpPdfUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-1 rounded-lg border-2 border-gray-800 bg-white px-3 py-1.5 text-[11px] font-semibold hover:bg-gray-50">
+                                <FileText className="h-3.5 w-3.5" /> Open PDF
+                              </a>
+                              <span className="max-w-[200px] truncate text-[10px] text-gray-500" title={o.erpPdfName}>{o.erpPdfName || "uploaded"}</span>
+                              <button onClick={() => pickPdf(o)} disabled={pdfBusy} className="flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+                                <Upload className="h-3.5 w-3.5" /> Replace
+                              </button>
+                              <button onClick={() => sendPdf(o)} disabled={pdfBusy} title="Send the PDF link to the customer on WhatsApp/SMS" className="flex items-center gap-1 rounded-lg border-2 border-emerald-500 bg-emerald-50 px-3 py-1.5 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 disabled:opacity-50">
+                                <Send className="h-3.5 w-3.5" /> Send PDF to Customer
+                              </button>
+                              <button onClick={() => removePdf(o)} disabled={pdfBusy} title="Remove the attached PDF" className="rounded-lg border border-red-200 bg-white p-1.5 text-red-500 hover:bg-red-50 disabled:opacity-50">
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <span className="text-[10px] text-gray-500">No PDF attached — upload the order document exported from your other ERP software.</span>
+                              <button onClick={() => pickPdf(o)} disabled={pdfBusy} className="flex items-center gap-1 rounded-lg bg-black px-3 py-1.5 text-[11px] font-semibold text-yellow-400 hover:bg-gray-800 disabled:opacity-50">
+                                <Upload className="h-3.5 w-3.5" /> Upload PDF
+                              </button>
+                            </>
+                          )}
+                          {pdfBusy && <span className="text-[10px] font-bold text-gray-500">Working…</span>}
+                        </div>
                       </div>
 
                       {/* ── PENDING / CONFIRMED: stock check + Edit / Confirm ── */}
@@ -863,7 +980,7 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
                               <li key={i.id}><b>{i.name}</b> ×{i.qty} — {formatINR(i.total)} credited to buyer credit</li>
                             ))}
                           </ul>
-                          <p className="mt-1 text-[10px] font-semibold">This note prints on the invoice automatically.</p>
+                          <p className="mt-1 text-[10px] font-semibold">This note prints on the estimate automatically.</p>
                         </div>
                       )}
                     </td>
@@ -887,15 +1004,16 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
       {editOpen && stock && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setEditOpen(false)}>
           <div className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <p className="flex items-center gap-2 text-sm font-semibold text-gray-900"><PencilLine className="h-4 w-4 text-yellow-600" /> Edit Order — pricing, quantity, remove lines</p>
+            <p className="flex items-center gap-2 text-sm font-semibold text-gray-900"><PencilLine className="h-4 w-4 text-yellow-600" /> Edit Order — add / remove / change products, price &amp; quantity</p>
             <p className="mt-1 text-[11px] text-gray-500">
-              Change qty and rate per line, or remove lines. Totals, slabs and delivery fee recalculate automatically.
+              Add products from the catalog, change qty and rate per line, or remove lines. Totals, slabs and delivery fee recalculate automatically — new products are priced with this buyer's own slab unless you type a rate.
               {stock.order.status === "CONFIRMED" && " This order is confirmed — stock changes and buyer credit adjustments reconcile automatically."}
             </p>
             <div className="mt-3 space-y-2">
               {editLines.map((l, i) => (
-                <div key={l.id} className={`flex items-center gap-2 rounded-lg border p-2 ${l.remove ? "border-red-200 bg-red-50 opacity-60" : ""}`}>
+                <div key={l.id} className={`flex items-center gap-2 rounded-lg border p-2 ${l.remove ? "border-red-200 bg-red-50 opacity-60" : l.added ? "border-emerald-300 bg-emerald-50/60" : ""}`}>
                   <span className="w-6 text-center font-mono text-[10px] font-bold text-gray-400">{i + 1}</span>
+                  {l.added && <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] font-black text-white">NEW</span>}
                   <span className="flex-1 truncate text-xs font-semibold">{l.name}</span>
                   <label className="text-[10px] font-bold text-gray-500">QTY</label>
                   <input
@@ -910,13 +1028,49 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
                     className="h-8 w-24 rounded border px-2 text-xs"
                   />
                   <button
-                    onClick={() => setEditLines((ls) => ls.map((x, xi) => xi === i ? { ...x, remove: !x.remove } : x))}
-                    className={`rounded px-2 py-1 text-[10px] font-bold ${l.remove ? "bg-red-600 text-white" : "border text-gray-500 hover:bg-gray-50"}`}
+                    onClick={() => {
+                      if (l.added) setEditLines((ls) => ls.filter((x) => x !== l));
+                      else setEditLines((ls) => ls.map((x, xi) => xi === i ? { ...x, remove: !x.remove } : x));
+                    }}
+                    className={`rounded px-2 py-1 text-[10px] font-bold ${l.remove ? "bg-red-600 text-white" : l.added ? "border border-emerald-400 text-emerald-700 hover:bg-emerald-100" : "border text-gray-500 hover:bg-gray-50"}`}
                   >
-                    {l.remove ? "Undo" : "Remove"}
+                    {l.remove ? "Undo" : l.added ? "Drop" : "Remove"}
                   </button>
                 </div>
               ))}
+            </div>
+
+            {/* ── ADD PRODUCTS — search the catalog (in-stock first) ── */}
+            <div className="mt-4 rounded-xl border-2 border-emerald-300 bg-emerald-50/40 p-3">
+              <p className="flex items-center gap-1.5 text-xs font-bold text-gray-900"><Plus className="h-4 w-4 text-emerald-600" /> Add product to this order</p>
+              <div className="relative mt-2">
+                <Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
+                <input
+                  value={addQ}
+                  onChange={(e) => setAddQ(e.target.value)}
+                  placeholder="Search products by name / SKU…"
+                  className="h-9 w-full rounded-lg border pl-8 text-xs outline-none focus:border-emerald-400"
+                />
+              </div>
+              <div className="mt-2 max-h-44 space-y-1 overflow-y-auto">
+                {addHits.length === 0 && <p className="rounded-lg border border-dashed p-2.5 text-center text-[11px] text-gray-400">Type a product name or SKU to add it.</p>}
+                {addHits.map((h) => (
+                  <button
+                    key={h.id}
+                    onClick={() => addProductToEdit(h)}
+                    className="flex w-full items-center gap-2.5 rounded-lg border bg-white p-1.5 text-left text-xs transition hover:border-emerald-400 hover:bg-emerald-50"
+                  >
+                    {h.image && <Image src={h.image} alt="" width={32} height={32} className="h-8 w-8 shrink-0 rounded object-cover" unoptimized />}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-semibold">{h.name}</span>
+                      <span className="block text-[10px] text-gray-400">{h.sku} · {h.stock} pcs in stock</span>
+                    </span>
+                    <span className="shrink-0 font-black text-emerald-700">{formatINR(h.dealerPrice)}</span>
+                    <span className="shrink-0 rounded bg-emerald-600 px-2 py-1 text-[10px] font-bold text-white">+ Add</span>
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-[10px] text-gray-500">Added lines land in the list above — set the qty and rate, then Save Changes. Removed-by-mistake? Press Drop before saving.</p>
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <button onClick={() => setEditOpen(false)} className="rounded-lg border px-4 py-2 text-xs font-bold text-gray-600 hover:bg-gray-50">Cancel</button>
@@ -962,7 +1116,7 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
               <p className="flex justify-between"><span className="font-semibold text-blue-700">Next delivery plan (out of stock)</span><span className="font-semibold">{stock.summary.oosCount} lines · {formatINR(stock.summary.oosAmount)}</span></p>
               {stock.summary.oosCount > 0 && (
                 <>
-                  <label className="mt-2 block text-[11px] font-bold text-gray-600">Next delivery date (prints on invoice & credited note)</label>
+                  <label className="mt-2 block text-[11px] font-bold text-gray-600">Next delivery date (prints on the estimate & credited note)</label>
                   <input
                     type="date"
                     value={nextDate}
@@ -972,11 +1126,11 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
                   <p className="text-[10px] text-gray-500">
                     {stock.summary.hasCustomerId
                       ? `Out-of-stock amounts (${formatINR(stock.summary.oosAmount)}) will be credited to ${rows.find((r) => r.id === stock.order.id)?.customerName ?? "the buyer"}'s credit balance.`
-                      : "Guest order (no buyer account) — credit cannot be posted; the invoice will note the next-delivery plan instead."}
+                      : "Guest order (no buyer account) — credit cannot be posted; the estimate will note the next-delivery plan instead."}
                   </p>
                 </>
               )}
-              <p className="mt-2 border-t pt-2 text-[10px] text-gray-500">On confirm: serial numbers are assigned to every line, shipped lines decrement live stock (the order's own godown first), and the invoice becomes ready to print with barcodes.</p>
+              <p className="mt-2 border-t pt-2 text-[10px] text-gray-500">On confirm: serial numbers are assigned to every line, shipped lines decrement live stock (the order's own godown first), and the estimate becomes ready to print with barcodes.</p>
             </div>
             <div className="mt-4 flex justify-end gap-2">
               <button onClick={() => setConfirmOpen(false)} className="rounded-lg border px-4 py-2 text-xs font-bold text-gray-600 hover:bg-gray-50">Cancel</button>
@@ -1047,6 +1201,8 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
         </div>
       )}
       {/* ── Product Swap dialog — replace a line with an in-stock product (internal, no customer notification) ── */}
+      {/* hidden input for the ERP order PDF upload — routed to pdfTarget */}
+      <input ref={pdfFileRef} type="file" accept="application/pdf,.pdf" className="hidden" onChange={onPdfFile} />
       {swapOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setSwapOpen(null)}>
           <div className="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>

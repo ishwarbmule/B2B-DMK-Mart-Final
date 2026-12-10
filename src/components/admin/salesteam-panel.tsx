@@ -436,7 +436,7 @@ function NewOrder({ token, whId }: { token: string; whId: string }) {
       <div className="fixed inset-x-0 bottom-0 z-30 border-t-2 border-yellow-400 bg-white p-3 shadow-[0_-6px_20px_rgba(0,0,0,0.12)] md:left-auto md:right-4 md:mx-auto md:max-w-4xl md:rounded-2xl md:border-2">
         <div className="mx-auto flex max-w-4xl items-center justify-between text-[15px]">
           <span className="font-black text-gray-900">{lines.length} line{lines.length !== 1 ? "s" : ""}</span>
-          <span className="font-black tabular-nums text-gray-900">≈ {formatINR(itemTotal)} <span className="text-[10px] font-semibold text-gray-400">(slab &amp; delivery apply on invoice)</span></span>
+          <span className="font-black tabular-nums text-gray-900">≈ {formatINR(itemTotal)} <span className="text-[10px] font-semibold text-gray-400">(slab &amp; delivery apply on the estimate)</span></span>
         </div>
         <button
           onClick={placeOrder}

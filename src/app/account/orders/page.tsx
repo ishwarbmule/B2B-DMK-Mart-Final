@@ -1,7 +1,6 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useState } from "react";
-import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Building2, KeyRound, Package, PackageCheck, ReceiptText, Truck } from "lucide-react";
@@ -20,10 +19,10 @@ type MyOrder = {
   addressLine: string; city: string; pincode: string;
   totalUnits: number; grandTotal: number; otp: string; note: string;
   items: OrderItem[];
-  itemCount?: number; // server hides the lines until confirmation — this keeps the "how many"
+  itemCount?: number; // server hides the lines — customers see the total amount only
 };
 
-type Tab = "ALL" | "PENDING" | "CONFIRMED" | "DELIVERED";
+type Tab = "ALL" | "CONFIRMED" | "DELIVERED";
 
 function statusOf(o: MyOrder): { label: string; cls: string } {
   if (o.status === "DELIVERED" || o.shippingStatus === "DELIVERED") return { label: "Delivered", cls: "bg-emerald-50 text-emerald-700" };
@@ -34,7 +33,6 @@ function statusOf(o: MyOrder): { label: string; cls: string } {
 
 const TABS: [Tab, string][] = [
   ["ALL", "All"],
-  ["PENDING", "Pending"],
   ["CONFIRMED", "Confirmed"],
   ["DELIVERED", "Delivered"],
 ];
@@ -77,7 +75,6 @@ function OrdersInner() {
 
   const filtered = (orders ?? []).filter((o) => {
     if (tab === "ALL") return true;
-    if (tab === "PENDING") return o.status === "PENDING";
     if (tab === "CONFIRMED") return o.status === "CONFIRMED";
     return o.status === "DELIVERED" || o.shippingStatus === "DELIVERED";
   });
@@ -93,7 +90,7 @@ function OrdersInner() {
               </Link>
               <div>
                 <h1 className="text-xl font-black text-gray-900">My Orders</h1>
-                <p className="text-xs text-gray-500">Every order, its live status and the itemised invoice</p>
+                <p className="text-xs text-gray-500">Confirmed orders — each shows the order total amount</p>
               </div>
             </div>
             <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-black"><PackageCheck className="h-5 w-5 text-yellow-400" /></span>
@@ -103,7 +100,7 @@ function OrdersInner() {
           <div className="mb-4 flex gap-1.5 overflow-x-auto pb-1 scrollbar-hide">
             {TABS.map(([k, label]) => {
               const count = (orders ?? []).filter((o) =>
-                k === "ALL" ? true : k === "PENDING" ? o.status === "PENDING" : k === "CONFIRMED" ? o.status === "CONFIRMED" : o.status === "DELIVERED" || o.shippingStatus === "DELIVERED",
+                k === "ALL" ? true : k === "CONFIRMED" ? o.status === "CONFIRMED" : o.status === "DELIVERED" || o.shippingStatus === "DELIVERED",
               ).length;
               return (
                 <button
@@ -129,7 +126,7 @@ function OrdersInner() {
               <p className="mt-2 text-sm font-bold text-gray-700">
                 {tab === "ALL" ? "No orders yet" : `No ${TABS.find(([k]) => k === tab)?.[1].toLowerCase()} orders`}
               </p>
-              <p className="mt-1 text-xs text-gray-400">Your placed orders appear here with their live status.</p>
+              <p className="mt-1 text-xs text-gray-400">Orders appear here once the DMK Mart team confirms them — with the order total.</p>
               <Link href="/catalog" className="mt-4 inline-block rounded-xl bg-black px-5 py-2.5 text-xs font-bold uppercase tracking-wide text-yellow-400">Start ordering →</Link>
             </div>
           ) : (
@@ -157,10 +154,10 @@ function OrdersInner() {
                         {confirmed ? (
                           <span className="block text-sm font-black text-gray-900">{formatINR(o.grandTotal)}</span>
                         ) : (
-                          <span className="flex items-center gap-1 text-[10px] font-bold text-orange-600"><ReceiptText className="h-3 w-3" /> Invoice after confirmation</span>
+                          <span className="flex items-center gap-1 text-[10px] font-bold text-orange-600"><ReceiptText className="h-3 w-3" /> Total after confirmation</span>
                         )}
                         <span className="mt-0.5 block text-[10px] font-semibold text-gray-400">
-                          {open ? "Hide" : confirmed ? `${o.itemCount ?? o.items.length} item${(o.itemCount ?? o.items.length) !== 1 ? "s" : ""} ▾` : "Items after confirmation ▾"}
+                          {open ? "Hide" : confirmed ? `${o.itemCount ?? o.items.length} item${(o.itemCount ?? o.items.length) !== 1 ? "s" : ""} · total ▾` : "Total after confirmation ▾"}
                         </span>
                       </span>
                     </button>
@@ -180,39 +177,23 @@ function OrdersInner() {
                             );
                           })}
                         </div>
-                        {/* order lines stay hidden until the admin confirms (owner rule) —
-                            pending orders show a notice instead of the item rows */}
+                        {/* OWNER RULE — the customer sees ONLY the order total amount:
+                            no itemised list, no per-line prices. Product details are
+                            shared on the estimate / official order PDF. */}
                         {confirmed ? (
-                          <div className="space-y-2">
-                            {o.items.map((it) => (
-                              <div key={it.id} className="flex items-center gap-2.5 rounded-xl border bg-white p-2">
-                                <Image src={it.image || "/dmk-logo.png"} alt={it.name} width={40} height={40} className="h-10 w-10 shrink-0 rounded-lg object-cover" unoptimized />
-                                <div className="min-w-0 flex-1">
-                                  <p className="line-clamp-1 text-xs font-semibold text-gray-900">{it.name}</p>
-                                  <p className="text-[10px] text-gray-500">
-                                    {it.qty} {it.unitType === "SINGLE" ? "pc" : "pack"}{it.packQty > 1 ? ` × ${it.packQty} pcs` : ""}
-                                  </p>
-                                </div>
-                                <p className="text-xs font-black text-gray-900">{formatINR(it.total)}</p>
-                              </div>
-                            ))}
+                          <div className="rounded-xl border-2 border-emerald-300 bg-emerald-50 px-4 py-3">
+                            <p className="flex items-center justify-between">
+                              <span className="text-xs font-bold uppercase tracking-wide text-emerald-700">Order Total</span>
+                              <span className="text-lg font-black text-emerald-900">{formatINR(o.grandTotal)}</span>
+                            </p>
+                            <p className="mt-1 text-[10px] font-semibold text-emerald-700">
+                              {(o.itemCount ?? o.items.length) || "—"} item(s) · the product list is shared by the DMK Mart team on your estimate / WhatsApp.
+                            </p>
                           </div>
                         ) : (
                           <div className="flex items-start gap-2 rounded-xl border border-orange-200 bg-orange-50 px-3 py-2.5 text-[11px] font-semibold text-orange-800">
                             <Package className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                            <span>
-                              {o.itemCount ?? o.items.length} item{(o.itemCount ?? o.items.length) !== 1 ? "s" : ""} ordered — details and prices are shown here once the DMK Mart team confirms this order.
-                            </span>
-                          </div>
-                        )}
-                        {confirmed ? (
-                          <div className="mt-3 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-[11px] font-semibold text-emerald-800">
-                            <span>Itemised invoice generated — total {formatINR(o.grandTotal)}</span>
-                          </div>
-                        ) : (
-                          <div className="mt-3 flex items-start gap-2 rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-[11px] font-semibold text-orange-800">
-                            <ReceiptText className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                            <span>Your itemised invoice is being prepared — pricing appears here the moment the DMK Mart team confirms this order.</span>
+                            <span>The order total appears here once the DMK Mart team confirms this order.</span>
                           </div>
                         )}
                         {o.nextDeliveryAt && (

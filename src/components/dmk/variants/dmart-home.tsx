@@ -161,7 +161,7 @@ export function DmartHome({ data }: { data: VariantData }) {
               {s?.heading ?? "Everyday Low Prices on 2,400+ SKUs"}
             </h1>
             <p className="max-w-md text-sm font-medium text-black/70">
-              {s?.content ?? "Dealer rates across 14 departments and 21 trusted brands — one cart, one invoice, delivered across Maharashtra."}
+              {s?.content ?? "Dealer rates across 14 departments and 21 trusted brands — one cart, one estimate, delivered across Maharashtra."}
             </p>
             <div className="flex flex-wrap items-center gap-3">
               <button
@@ -178,7 +178,7 @@ export function DmartHome({ data }: { data: VariantData }) {
               </button>
             </div>
             <p className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] font-semibold text-black/70">
-              <span>✓ Dealer rates</span><span>✓ Itemised invoice</span><span>✓ Flat ₹250 delivery</span>
+              <span>✓ Dealer rates</span><span>✓ Itemised estimate</span><span>✓ Flat ₹250 delivery</span>
             </p>
           </div>
           <div className="relative hidden min-h-[300px] lg:block">
@@ -264,7 +264,7 @@ export function DmartHome({ data }: { data: VariantData }) {
           {[
             { icon: BadgePercent, t: "Wholesale dealer rates", s: "Transparent pricing with slab discounts on large orders" },
             { icon: ShieldCheck, t: "100% genuine stock", s: "Direct from 21 verified brands — no middlemen" },
-            { icon: ReceiptIndianRupee, t: "Itemised invoice on every order", s: "Clear per-line billing for business buyers" },
+            { icon: ReceiptIndianRupee, t: "Estimate on every order", s: "Clear per-line billing for business buyers" },
           ].map((v) => (
             <div key={v.t} className="flex items-center gap-3">
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-yellow-400/30">

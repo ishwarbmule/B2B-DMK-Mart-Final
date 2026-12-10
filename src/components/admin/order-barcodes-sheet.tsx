@@ -101,7 +101,7 @@ export function OrderBarcodeSheet({
   initialXd,
   generatedAt,
 }: {
-  order: { invoiceNo: string; customerName: string; phone: string; itemCount: number; nextDeliveryAt: string };
+  order: { invoiceNo: string; customerName: string; phone: string; itemCount: number; nextDeliveryAt: string; status?: string };
   items: OrderLine[];
   products: Record<string, ProductPrices>;
   defaultBrand: string;
@@ -122,6 +122,11 @@ export function OrderBarcodeSheet({
   // OWNER RULE (default): one barcode per PIECE — qty 6 prints 6 labels, a
   // 1×6 pack prints 6 too. "Per line" prints one label per order line instead.
   const [perPiece, setPerPiece] = useState(true);
+  // FINAL-CONFIRMED ORDER RULE: barcodes print for the lines that SHIP. On a
+  // confirmed order the sheet defaults to ship-now lines only (next-delivery
+  // planned lines excluded); "All lines" prints the planned ones too.
+  const isConfirmed = order.status === "CONFIRMED";
+  const [shipOnly, setShipOnly] = useState(isConfirmed);
   const [showSetup, setShowSetup] = useState(false);
 
   useEffect(() => {
@@ -151,6 +156,9 @@ export function OrderBarcodeSheet({
   const footer = [labelPhone.trim(), labelSite.trim()].filter(Boolean).join(" · ");
   const invoiceDigits = order.invoiceNo.replace(/[^0-9A-Z]/g, "").slice(-8);
 
+  // ship-now only (confirmed orders) → drop the NEXT_PLAN lines from the sheet
+  const sheetLines = shipOnly && isConfirmed ? items.filter((it) => it.lineStatus !== "NEXT_PLAN") : items;
+
   const round2 = (n: number) => Math.round(n * 100) / 100;
 
   /** chosen price source × multiplier = the price printed on the label.
@@ -176,9 +184,9 @@ export function OrderBarcodeSheet({
     const packFactor = perPiece && (it.unitType || "").toUpperCase() === "PACK" ? Math.max(1, Math.round(Number(it.packQty) || 1)) : 1;
     return q * packFactor;
   };
-  const totalLabels = items.reduce((s, it) => s + lineCopies(it), 0);
+  const totalLabels = sheetLines.reduce((s, it) => s + lineCopies(it), 0);
 
-  const labels = items.flatMap((it, i) => {
+  const labels = sheetLines.flatMap((it, i) => {
     const sr = it.serialNo || i + 1;
     const code = `DMK${String(sr).padStart(3, "0")}${invoiceDigits}`;
     return Array.from({ length: lineCopies(it) }, (_v, c) => ({ it, sr, code, key: `${it.id}-${c}` }));
@@ -210,11 +218,21 @@ export function OrderBarcodeSheet({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-xs font-bold text-gray-700">
-              Barcode labels · {order.invoiceNo} · {items.length} products → {totalLabels} labels ({perPiece ? "per piece" : "per line"}) · format <b>{size === "a4" ? "A4 sheet" : `${dim!.w}×${dim!.h} mm thermal`}</b>
+              Barcode labels · {order.invoiceNo} · {sheetLines.length} products → {totalLabels} labels ({perPiece ? "per piece" : "per line"}{isConfirmed ? `, ${shipOnly ? "ship-now lines" : "all lines"}` : ""}) · format <b>{size === "a4" ? "A4 sheet" : `${dim!.w}×${dim!.h} mm thermal`}</b>
             </p>
             <p className="text-[10px] text-gray-400">
               Every label: {brand} → barcode → product name → price ({PRICE_SOURCES.find((s) => s.id === sourceId)?.label} × {multiplier}) + MRP → {footer || brand} · SR + SKU sideways
             </p>
+            {!isConfirmed && (
+              <p className="mt-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1 text-[10px] font-bold text-amber-800">
+                This order is NOT confirmed yet — the sheet always matches the currently saved lines. Final barcodes: print here after the admin presses Confirm Order.
+              </p>
+            )}
+            {isConfirmed && (
+              <p className="mt-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1 text-[10px] font-bold text-emerald-800">
+                ✓ Confirmed order — labels follow the FINAL confirmed list (admin edits included).
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {TOKEN_SIZES.map((s) => (
@@ -237,6 +255,21 @@ export function OrderBarcodeSheet({
                 {v ? "Piece" : "Line"}
               </button>
             ))}
+            {isConfirmed && (
+              <>
+                <span className="ml-1 text-[10px] font-bold text-gray-400">Lines:</span>
+                {[true, false].map((v) => (
+                  <button
+                    key={String(v)}
+                    onClick={() => setShipOnly(v)}
+                    title={v ? "Only the lines that ship now (planned next-delivery lines excluded)" : "Include planned next-delivery lines too"}
+                    className={`rounded-full px-2.5 py-1 text-[10px] font-bold transition ${shipOnly === v ? "bg-black text-yellow-400" : "border border-gray-300 bg-white text-gray-600 hover:border-yellow-400"}`}
+                  >
+                    {v ? "Ship now" : "All"}
+                  </button>
+                ))}
+              </>
+            )}
             {thermal && (
               <>
                 <span className="ml-1 text-[10px] font-bold text-gray-400">X-dim:</span>
@@ -351,7 +384,7 @@ export function OrderBarcodeSheet({
           {/* order header label */}
           <div className="mb-4 rounded-xl border-2 border-black p-4 text-center">
             <p className="text-lg font-black uppercase">{brand}{footer ? ` · ${footer}` : ""}</p>
-            <p className="text-[11px] text-gray-600">ORDER {order.invoiceNo} · {order.customerName} · {order.phone} · {totalLabels} labels ({items.length} products)</p>
+            <p className="text-[11px] text-gray-600">ORDER {order.invoiceNo} · {order.customerName} · {order.phone} · {totalLabels} labels ({sheetLines.length} products{isConfirmed && shipOnly ? " — ship now" : ""})</p>
             <div className="mt-2 flex justify-center"><OrderBarcode value={`DMK${invoiceDigits}`} xd={xd} barHeightMm={12} /></div>
           </div>
 

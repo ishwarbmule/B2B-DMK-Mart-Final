@@ -8,17 +8,17 @@ import { api, ModuleHeader } from "./ui-bits";
 const GROUPS: { title: string; hint: string; icon: React.ComponentType<{ className?: string }>; keys: [string, string, string?][] }[] = [
   {
     title: "Firm Profile",
-    hint: "Printed on every invoice, label and brochure — keep it exactly as it should appear.",
+    hint: "Printed on every estimate, label and brochure — keep it exactly as it should appear.",
     icon: Building2,
     keys: [
-      ["firm_name", "Firm name", "e.g. DMK Mart — appears at the top of invoices"],
+      ["firm_name", "Firm name", "e.g. DMK Mart — appears at the top of estimates"],
       ["firm_address", "Registered address", "Full address with city & PIN — printed under the firm name"],
-      ["firm_phone", "Phone", "Main business number, shown on invoices & labels"],
-      ["firm_email", "Email", "Business email for invoices"],
-      ["firm_bank", "Bank", "Bank name for the account-transfer details on invoices"],
-      ["firm_bank_account", "Bank A/c", "Account number (only shared on invoices)"],
+      ["firm_phone", "Phone", "Main business number, shown on estimates & labels"],
+      ["firm_email", "Email", "Business email for estimates"],
+      ["firm_bank", "Bank", "Bank name for the account-transfer details on estimates"],
+      ["firm_bank_account", "Bank A/c", "Account number (only shared on estimates)"],
       ["firm_ifsc", "IFSC", "Branch IFSC code"],
-      ["firm_upi", "UPI ID", "e.g. dmkmark@upi — quick payment option on invoices"],
+      ["firm_upi", "UPI ID", "e.g. dmkmark@upi — quick payment option on estimates"],
     ],
   },
   {
@@ -32,7 +32,7 @@ const GROUPS: { title: string; hint: string; icon: React.ComponentType<{ classNa
       ["support_phone", "Support phone", "Shown in the website Chat button & order messages"],
       ["support_email", "Support email", "Customer support email"],
       ["address", "Storefront address", "Pickup / visiting address shown to customers"],
-      ["invoice_prefix", "Invoice prefix", "Order numbers start with this, e.g. DMK"],
+      ["invoice_prefix", "Estimate prefix", "Order numbers start with this, e.g. DMK"],
     ],
   },
 ];

@@ -200,7 +200,7 @@ export async function POST(req: NextRequest) {
 
     const deliveryFee = fulfillment === "PICKUP" ? 0 : 250;
     const grandTotal = round2(itemTotal - discount + deliveryFee);
-    const invoiceNo = `DMK/2026-27/INV/${2001 + (await db.order.count())}`;
+    const invoiceNo = `DMK/2026-27/EST/${2001 + (await db.order.count())}`; // EST — this site issues estimates, not invoices
     const otp = String(1000 + Math.floor(Math.random() * 9000));
     const paymentMethod = d.paymentMethod || "COD";
 

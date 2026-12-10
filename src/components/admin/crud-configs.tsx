@@ -520,7 +520,7 @@ export const CONFIGS: Record<
   returns: {
     title: "Returns & Refunds", sub: "Return requests raised against delivered orders", nameField: "orderId",
     fields: [
-      { key: "orderId", label: "Order Invoice", type: "text", placeholder: "DMK-1005" },
+      { key: "orderId", label: "Order Estimate", type: "text", placeholder: "DMK-1005" },
       { key: "product", label: "Product", type: "text" },
       { key: "qty", label: "Qty (units)", type: "number" },
       { key: "reason", label: "Reason", type: "text" },

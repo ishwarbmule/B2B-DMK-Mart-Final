@@ -45,7 +45,7 @@ export async function GET(req: NextRequest) {
     where.status = "PENDING";
     where.verifiedAt = null;
   } else if (flow === "ready") {
-    // verified by the warehouse manager, waiting for the Super Admin to confirm + WhatsApp the invoice
+    // verified by the warehouse manager, waiting for the Super Admin to confirm + WhatsApp the estimate
     where.status = "PENDING";
     where.verifiedAt = { not: null };
   } else if (flow === "planned") {

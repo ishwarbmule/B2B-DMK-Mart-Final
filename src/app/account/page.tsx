@@ -426,7 +426,7 @@ function AccountInner() {
                   <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-black"><Package className="h-5 w-5 text-yellow-400" /></span>
                   <span>
                     <span className="block text-sm font-black text-gray-900">My Orders</span>
-                    <span className="block text-[11px] text-gray-500">Track every order &amp; invoice</span>
+                    <span className="block text-[11px] text-gray-500">Track every order &amp; estimate</span>
                   </span>
                 </Link>
                 <button onClick={openProfileEditor} className="group flex items-center gap-3 rounded-2xl border bg-white p-4 text-left transition hover:border-yellow-400 hover:bg-yellow-50/40">
@@ -495,7 +495,7 @@ function AccountInner() {
                           <tr key={o.id} className="border-b last:border-0">
                             <td className="px-4 py-2.5 font-bold text-gray-900">{o.invoiceNo}</td>
                             <td className="px-4 py-2.5 text-gray-500">{istDate(o.createdAt)}</td>
-                            <td className="px-4 py-2.5 font-black">{o.confirmedAt ? formatINR(o.grandTotal) : <span className="text-[10px] font-bold text-orange-600">Invoice after confirmation</span>}</td>
+                            <td className="px-4 py-2.5 font-black">{o.confirmedAt ? formatINR(o.grandTotal) : <span className="text-[10px] font-bold text-orange-600">Total after confirmation</span>}</td>
                             <td className="px-4 py-2.5">
                               <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${st.cls}`}>{st.label}</span>
                             </td>
@@ -804,7 +804,7 @@ function AccountInner() {
             <div className="mt-6 flex items-start gap-2.5 rounded-2xl border bg-white p-4 text-[12px] text-gray-600">
               <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-yellow-600" />
               <p>
-                <span className="font-bold text-gray-900">Wholesale pricing &amp; itemised invoices.</span>{" "}
+                <span className="font-bold text-gray-900">Wholesale pricing &amp; itemised estimates.</span>{" "}
                 DMK Mart accounts are for verified businesses only — your details stay private and are used solely for order fulfilment.
               </p>
             </div>

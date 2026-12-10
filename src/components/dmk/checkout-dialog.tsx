@@ -492,8 +492,8 @@ export function CheckoutDialog({ open, onOpenChange, couponCode = "", couponDisc
               <p className="text-lg font-black text-gray-900">Order {result.invoiceNo}</p>
               <p className="text-sm font-semibold text-orange-600">Pending confirmation</p>
               <p className="mt-1 text-xs leading-relaxed text-gray-500">
-                {fulfillment === "PICKUP" ? "Warehouse pickup" : "Delivery"} · Your itemised invoice will be generated
-                once the DMK Mart team confirms this order — you will get it on WhatsApp.
+                {fulfillment === "PICKUP" ? "Warehouse pickup" : "Delivery"} · Your order total will be shown once the DMK Mart team
+                confirms this order — you will get it on WhatsApp.
               </p>
             </div>
             <div className="mx-auto w-fit rounded-2xl border-2 border-dashed border-yellow-400 bg-yellow-50 px-6 py-4">
@@ -501,7 +501,7 @@ export function CheckoutDialog({ open, onOpenChange, couponCode = "", couponDisc
                 <KeyRound className="h-3.5 w-3.5" /> Delivery OTP
               </p>
               <p className="mt-1 text-3xl font-black tracking-[0.3em] text-black">{result.otp}</p>
-              <p className="mt-1 text-[10px] text-gray-500">Printed on invoice &amp; estimate · Share only at handover</p>
+              <p className="mt-1 text-[10px] text-gray-500">Printed on the estimate · Share only at handover</p>
             </div>
             <div className="flex gap-2">
               <a

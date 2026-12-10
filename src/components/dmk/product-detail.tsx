@@ -317,7 +317,7 @@ export function ProductDetail({ p, related }: { p: DProduct; related: DProduct[]
           {/* trust */}
           <div className="mt-3 grid grid-cols-3 gap-2 text-[11px]">
             <span className="flex items-center gap-1.5 rounded-lg border bg-white p-2.5 text-gray-600"><Truck className="h-4 w-4 text-yellow-500" /> 48h dispatch</span>
-            <span className="flex items-center gap-1.5 rounded-lg border bg-white p-2.5 text-gray-600"><BadgeCheck className="h-4 w-4 text-yellow-500" /> Itemised invoice</span>
+            <span className="flex items-center gap-1.5 rounded-lg border bg-white p-2.5 text-gray-600"><BadgeCheck className="h-4 w-4 text-yellow-500" /> Itemised estimate</span>
             <span className="flex items-center gap-1.5 rounded-lg border bg-white p-2.5 text-gray-600"><Package className="h-4 w-4 text-yellow-500" /> OTP delivery</span>
           </div>
 

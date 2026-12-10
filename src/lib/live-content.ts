@@ -28,7 +28,7 @@ export const LIVE_TEXTS: LiveTextDef[] = [
   { key: "home.hiw.step2.title", page: "home", label: "Step 2 — title", value: "Order Pieces or Full Packs" },
   { key: "home.hiw.step2.text", page: "home", label: "Step 2 — description", value: "Every product supports single pieces and sealed full packs with transparent pricing — pack rates when you pick up.", multiline: true },
   { key: "home.hiw.step3.title", page: "home", label: "Step 3 — title", value: "OTP-verified Delivery" },
-  { key: "home.hiw.step3.text", page: "home", label: "Step 3 — description", value: "A 4-digit OTP is printed on your invoice — share it only when your order arrives.", multiline: true },
+  { key: "home.hiw.step3.text", page: "home", label: "Step 3 — description", value: "A 4-digit OTP is printed on your estimate — share it only when your order arrives.", multiline: true },
   { key: "home.hiw.cta.title", page: "home", label: "Custom quote strip — heading", value: "Need a custom quote for container loads?" },
   { key: "home.hiw.cta.text", page: "home", label: "Custom quote strip — subtext", value: "Talk to our wholesale desk — slab pricing up to 16% off." },
   { key: "home.hiw.cta.phone", page: "home", label: "Custom quote strip — phone number", value: "+91 93095 75173" },
@@ -60,7 +60,7 @@ export const LIVE_TEXTS: LiveTextDef[] = [
      Management → Login Page Management (slider slides live in the Slider
      table; these keys cover the frame around them) */
   { key: "login.topline", page: "login", label: "Top bar — right-side line", value: "Wholesale marketplace for verified B2B buyers" },
-  { key: "login.usp.chips", page: "login", label: "Slider — USP chips (comma-separated)", value: "Tier wholesale pricing,Two ready warehouses,Door-step delivery,GST invoices" },
+  { key: "login.usp.chips", page: "login", label: "Slider — USP chips (comma-separated)", value: "Tier wholesale pricing,Two ready warehouses,Door-step delivery,Estimates on every order" },
   { key: "login.panel.strip", page: "login", label: "Sign-in card — yellow strip text", value: "New to DMK Mart? Wholesale rates, tier pricing and two ordering locations — Pune and Kolhar. Create an account and our team will approve it fast." },
   { key: "login.register.note", page: "login", label: "Create-account — bottom note", value: "Accounts open after a quick admin verification — pricing is assigned by the DMK Mart team, never self-selected." },
   { key: "login.regdone.text", page: "login", label: "Account-created card — message", value: "The DMK Mart team verifies every B2B buyer before the catalog opens. You will get a WhatsApp message as soon as your account is approved — then just sign in and start ordering.", multiline: true },

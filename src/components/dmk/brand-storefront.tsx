@@ -157,7 +157,7 @@ function BrandHero({ brand, cfg, dark, tall }: { brand: BrandData; cfg: Config; 
           <div className={`mt-4 flex flex-wrap gap-3 text-[11px] ${dark ? "text-gray-400" : "text-gray-500"}`}>
             <span className="rounded-lg bg-black/5 px-3 py-1.5"><b>{brand.productCount}</b> SKUs</span>
             <span className="rounded-lg bg-black/5 px-3 py-1.5"><b>4</b> price tiers</span>
-            <span className="rounded-lg bg-black/5 px-3 py-1.5"><b>Itemised</b> invoice</span>
+            <span className="rounded-lg bg-black/5 px-3 py-1.5"><b>Itemised</b> estimate</span>
           </div>
         </div>
         <div className={`relative ${tall ? "h-40 w-40 md:h-52 md:w-52" : "h-32 w-32 md:h-40 md:w-40"} mx-auto overflow-hidden rounded-3xl border-4 shadow-2xl ${dark ? "border-yellow-400/60 bg-white" : "border-yellow-400/60 bg-white"}`}>

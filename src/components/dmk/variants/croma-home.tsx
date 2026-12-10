@@ -317,7 +317,7 @@ export function CromaHome({ data }: { data: VariantData }) {
           {[
             { icon: Truck, t: "Express Dispatch", s: "48-hour dispatch across Maharashtra" },
             { icon: ShieldCheck, t: "100% Genuine", s: "Sourced direct from brands" },
-            { icon: ReceiptIndianRupee, t: "Itemised Invoice", s: "Clear per-line billing on every order" },
+            { icon: ReceiptIndianRupee, t: "Itemised Estimate", s: "Clear per-line billing on every order" },
             { icon: Headphones, t: "Dedicated B2B Support", s: "Key-account managers on call" },
           ].map((x) => (
             <div key={x.t} className="flex items-center gap-3">

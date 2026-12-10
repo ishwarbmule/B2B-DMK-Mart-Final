@@ -1,9 +1,9 @@
 /**
- * A4 invoice print page — /admin/orders/[id]/invoice?token=...
+ * A4 estimate print page — /admin/orders/[id]/invoice?token=...
  *
  * Tally-style ESTIMATE stationery, standard alignment:
  *   centered firm header → ESTIMATE title → bordered firm/buyer block with
- *   invoice meta grid (invoice no · dated · mode of payment · delivery note ·
+ *   estimate meta grid (estimate no · dated · mode of payment · delivery note ·
  *   dispatched through · destination · terms of delivery), bordered goods table
  *   (SL · description+SKU · quantity · rate · per · amount), TOTAL / GRAND TOTAL /
  *   Previous Balance / Total Balance rows, amount chargeable in words,
@@ -78,8 +78,8 @@ export default async function InvoicePage({
       `}</style>
 
       <div className="no-print mb-4 flex items-center justify-between rounded-lg bg-white px-3 py-2 shadow">
-        <p className="text-xs font-bold text-gray-500">A4 invoice · demo stationery · long orders print on extra pages automatically</p>
-        <PrintButton label="Print Invoice (A4)" />
+        <p className="text-xs font-bold text-gray-500">A4 estimate · demo stationery · long orders print on extra pages automatically</p>
+        <PrintButton label="Print Estimate (A4)" />
       </div>
 
       {/* ── centered firm header → ESTIMATE title ── */}
@@ -120,7 +120,7 @@ export default async function InvoicePage({
           </div>
         </div>
         <div className="grid grid-cols-2">
-          <MetaCell label="Invoice No." value={order.invoiceNo} className="border-b border-black" />
+          <MetaCell label="Estimate No." value={order.invoiceNo} className="border-b border-black" />
           <MetaCell label="Dated" value={fmtDate(order.createdAt)} className="border-b border-l border-black" />
           <MetaCell label="Mode/Terms of Payment" value={order.paymentMethod} className="border-b border-black" />
           <MetaCell label="Delivery Note" value="" className="border-b border-l border-black" />
@@ -276,7 +276,7 @@ export default async function InvoicePage({
         <div className="border-r border-black p-2">
           <p className="text-[8.5px] font-bold uppercase tracking-wide underline">Declaration</p>
           <p className="mt-0.5 text-[9px] leading-snug text-neutral-800">
-            We declare that this invoice shows the actual price of the goods described and that all particulars are
+            We declare that this estimate shows the actual price of the goods described and that all particulars are
             true and correct. Goods once sold are subject to the firm&apos;s return policy; returned goods are
             quarantined to damaged stock.
           </p>
@@ -291,9 +291,9 @@ export default async function InvoicePage({
         <p>Authorised Signatory</p>
       </div>
 
-      <p className="mt-4 text-center text-[10px] font-bold tracking-[0.12em]">THIS IS A COMPUTER GENERATED INVOICE</p>
+      <p className="mt-4 text-center text-[10px] font-bold tracking-[0.12em]">THIS IS A COMPUTER GENERATED ESTIMATE</p>
       <div className="mt-1 flex items-center justify-between gap-3 pb-2 text-[7.5px] text-neutral-600">
-        <p>This is a computer-generated invoice under GST Rules — Rule 46 · DMK ESTIMATE</p>
+        <p>This is a computer-generated estimate · DMK ESTIMATE</p>
         <p className="shrink-0 text-right">{order.invoiceNo} · {fmtDate(order.createdAt)}</p>
       </div>
     </div>

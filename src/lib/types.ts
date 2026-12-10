@@ -260,6 +260,10 @@ export interface OrderRow {
   // manager submits the per-line available / not-available check
   verifiedAt?: string | null;
   verifiedBy?: string;
+  // ERP order PDF — document exported from the other ERP software, attached by the admin
+  erpPdfUrl?: string;
+  erpPdfName?: string;
+  erpPdfAt?: string | null;
   createdAt: string;
 }
 

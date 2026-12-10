@@ -72,7 +72,7 @@ const MARQUEE = [
   "UP TO 65% OFF MRP",
   "EXTRA 10% ON 5+ CASES",
   "FLAT ₹250 DELIVERY",
-  "ITEMISED INVOICE ON EVERY ORDER",
+  "ESTIMATE ON EVERY ORDER",
 ];
 
 export function VijaySalesHome({ data }: { data: VariantData }) {
@@ -327,7 +327,7 @@ export function VijaySalesHome({ data }: { data: VariantData }) {
           <div>
             <p className="mb-3 text-[11px] font-black uppercase tracking-wider text-yellow-400">DMK Mart B2B</p>
             <p className="text-xs leading-relaxed">2,400+ SKUs · 39 Brands · Pieces &amp; Packs</p>
-            <p className="mt-2 text-[10px] text-gray-500">GST invoices · OTP-verified delivery</p>
+            <p className="mt-2 text-[10px] text-gray-500">Estimates · OTP-verified delivery</p>
           </div>
         </div>
         <div className="border-t border-white/10 py-4">

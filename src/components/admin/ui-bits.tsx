@@ -160,9 +160,12 @@ export function ImageField({ value, onChange, token, aspect, folder }: { value: 
 /** Build the admin API caller. NOT exported — use api() which caches per token. */
 function makeApi(token: string) {
   return async (path: string, init?: RequestInit) => {
+    // multipart (FormData) must NOT carry the json content-type — the browser
+    // needs to set its own boundary header for uploads (ERP order PDFs)
+    const isForm = typeof FormData !== "undefined" && init?.body instanceof FormData;
     const res = await fetch(path, {
       ...init,
-      headers: { "content-type": "application/json", authorization: `Bearer ${token}`, ...(init?.headers || {}) },
+      headers: { authorization: `Bearer ${token}`, ...(isForm ? {} : { "content-type": "application/json" }), ...(init?.headers || {}) },
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);

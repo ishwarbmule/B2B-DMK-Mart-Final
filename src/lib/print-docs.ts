@@ -1,5 +1,5 @@
 /**
- * Shared helpers for the two print documents — A4 invoice & 80mm thermal estimate.
+ * Shared helpers for the print documents — A4 estimate & thermal docs.
  *
  * Firm identity is hardcoded to the owner's real business data (exactly as in the
  * approved demo PDFs). Print stationery intentionally does NOT read the admin
