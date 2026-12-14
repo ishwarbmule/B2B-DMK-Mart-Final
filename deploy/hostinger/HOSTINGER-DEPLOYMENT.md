@@ -23,12 +23,14 @@ hostname.
 ## Using the Hostinger builder panel (git → build → publish)
 
 If you deploy by pointing the panel at the GitHub repo instead of the manual
-PM2 steps below, set the panel like this — **the defaults will fail**:
+PM2 steps below, set the panel like this — the **default Runtime (Bun) will
+still fail the build**, so switching Runtime to Node.js 22 is the one setting
+that matters:
 
 | Panel setting | Set it to | Why |
 |---|---|---|
 | Runtime | **Node.js 22** (NOT Bun) | Next.js 16's Turbopack spawns a `node` child process for the Tailwind v4 PostCSS pipeline; under the Bun runtime that child dies instantly and the build panics (`node process exited before we could connect`). Node 22 is also what PM2/nginx docs below assume. |
-| Build command | `npm run build:hostinger` | Dedicated webpack build for the VPS. Webpack runs the CSS pipeline in-process — no spawned child, no panic — and still produces the standalone output. (Vercel keeps its own `npm run build` with Turbopack, which works fine there.) |
+| Build command | `npm run build` (the default — it now uses `--webpack`) | Since 2026-12-14 the default `build` script itself runs `next build --webpack`: the CSS pipeline runs in-process, no spawned child, no panic, and it still produces the standalone output. No panel override needed anymore. (`build:hostinger` is kept as an identical alias.) |
 | Start command | `npm start` (runs `node .next/standalone/server.js` on port 3000) | The old `start` used Bun; it now uses plain Node so it works with the Node runtime. |
 | Output directory | `.next` (panel default) | fine — the build copies static assets into `.next/standalone/` itself |
 | Environment | load from `.env` (already supported — your log shows it) | keep the same `.env` file you filled in |
