@@ -32,6 +32,7 @@ import { getCustomerToken, setCustomerToken, clearCustomerToken } from "@/lib/cu
 import { useCustomerSession } from "@/lib/customer-client";
 import { LIVE_DEFAULTS } from "@/lib/live-content";
 import StoreLocationPicker, { type PickedLocation } from "@/components/store-map/store-location-picker";
+import { StorePhotoPicker, SIGNUP_MAX_PHOTOS } from "@/components/dmk/store-photos";
 
 const INPUT = "h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm outline-none transition focus:border-yellow-500 focus:ring-2 focus:ring-yellow-400/30";
 const BTN = "h-11 w-full rounded-full bg-black text-sm font-bold uppercase tracking-wide text-yellow-400 transition hover:bg-gray-900 disabled:cursor-not-allowed disabled:opacity-50";
@@ -89,6 +90,8 @@ function LoginInner() {
   const [regErr, setRegErr] = useState<string | null>(null);
   const [regDone, setRegDone] = useState(false);
   const [pin, setPin] = useState<PickedLocation | null>(null);
+  // STORE PHOTOS — picked at signup; sent as multipart with the register call
+  const [regPhotos, setRegPhotos] = useState<File[]>([]);
 
   // slider state + phones use the dedicated portrait artwork
   const [slide, setSlide] = useState(0);
@@ -190,19 +193,28 @@ function LoginInner() {
     if (!pin) { setRegErr("Pin your store location on the map — tap the exact shop spot (or use GPS), so our team can plan your deliveries."); return; }
     setBusy(true);
     try {
-      const res = await fetch("/api/auth/register", {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          name: reg.name, shopName: reg.shopName,
-          phone: reg.phone.replace(/\s/g, "").replace(/^\+?91/, ""),
-          email: reg.email || undefined, password: reg.password,
-          customerType: reg.customerType, gstin: reg.gstin || undefined,
-          city: reg.city, pincode: reg.pincode,
-          lat: pin.lat, lng: pin.lng, geoSource: pin.source,
-        }),
-      });
+      const body = {
+        name: reg.name, shopName: reg.shopName,
+        phone: reg.phone.replace(/\s/g, "").replace(/^\+?91/, ""),
+        email: reg.email || undefined, password: reg.password,
+        customerType: reg.customerType, gstin: reg.gstin || undefined,
+        city: reg.city, pincode: reg.pincode,
+        lat: pin.lat, lng: pin.lng, geoSource: pin.source,
+      };
+      let res: Response;
+      if (regPhotos.length > 0) {
+        // photos attached → multipart (fields + files in one call, Cloudinary server-side)
+        const fd = new FormData();
+        for (const [k, v] of Object.entries(body)) if (v !== undefined) fd.append(k, String(v));
+        for (const f of regPhotos) fd.append("photos", f);
+        res = await fetch("/api/auth/register", { method: "POST", body: fd });
+      } else {
+        res = await fetch("/api/auth/register", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      }
       const d = await res.json();
       if (!res.ok) { setRegErr(d.error || "Signup failed"); return; }
+      if (d.warning) toast.warning(d.warning);
+      setRegPhotos([]);
       setRegDone(true);
     } catch {
       setRegErr("Network problem — please try again.");
@@ -421,6 +433,9 @@ function LoginInner() {
                         <label className={LABEL}>GSTIN <span className="font-normal text-gray-400">(optional)</span></label>
                         <input value={reg.gstin} onChange={(e) => setReg({ ...reg, gstin: e.target.value.toUpperCase() })} className={INPUT} />
                       </div>
+
+                      {/* STORE PHOTOS — uploaded to DMK Mart's Cloudinary with the signup */}
+                      <StorePhotoPicker files={regPhotos} onChange={setRegPhotos} max={SIGNUP_MAX_PHOTOS} />
                     </div>
                     {regErr && (
                       <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-[13px] leading-snug text-red-700" role="alert">{regErr}</div>

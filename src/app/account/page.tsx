@@ -10,6 +10,7 @@ import {
 import { toast } from "sonner";
 import { StoreChrome } from "@/components/dmk/store-chrome";
 import StoreLocationPicker, { type PickedLocation } from "@/components/store-map/store-location-picker";
+import { StorePhotoManager, StorePhotoPicker, SIGNUP_MAX_PHOTOS } from "@/components/dmk/store-photos";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { formatINR } from "@/lib/store";
 import { clearCustomerToken, ensureGateCookie, resetGateSync, getCustomerToken, setCustomerToken } from "@/lib/customer-session";
@@ -128,6 +129,11 @@ function AccountInner() {
   const [reg, setReg] = useState(emptyReg);
   const [storeLoc, setStoreLoc] = useState<PickedLocation | null>(emptyLoc);
   const [regErrors, setRegErrors] = useState<Record<string, string>>({});
+  // STORE PHOTOS — picked at signup; sent as multipart with the register call
+  const [regPhotos, setRegPhotos] = useState<File[]>([]);
+
+  // MY ACCOUNT store photos — saved Cloudinary URLs for the signed-in buyer
+  const [storePhotos, setStorePhotos] = useState<string[]>([]);
 
   useEffect(() => {
     const token = getCustomerToken();
@@ -153,6 +159,8 @@ function AccountInner() {
         setCustomer(d.customer);
         setNearest(d.nearestWarehouse ?? null);
         setOrders(d.recentOrders ?? []);
+        // STORE PHOTOS — /me returns the parsed Cloudinary URL array
+        setStorePhotos(Array.isArray(d.customer.storePhotos) ? d.customer.storePhotos : []);
       } else if (r.status === 401) clearCustomerToken();
     } catch {
       /* network hiccup — keep the token, the next load retries */
@@ -355,14 +363,25 @@ function AccountInner() {
     setBusy(true); setError(null);
     try {
       const { confirm: _c, ...payload } = reg;
-      const res = await fetch("/api/auth/register", {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...payload, phone: reg.phone.trim(), email: reg.email.trim(), lat: storeLoc!.lat, lng: storeLoc!.lng, geoSource: storeLoc!.source }),
-      });
+      let res: Response;
+      if (regPhotos.length > 0) {
+        // photos attached → multipart (fields + files in one call, uploaded to Cloudinary server-side)
+        const fd = new FormData();
+        for (const [k, v] of Object.entries({ ...payload, phone: reg.phone.trim(), email: reg.email.trim(), lat: String(storeLoc!.lat), lng: String(storeLoc!.lng), geoSource: storeLoc!.source })) fd.append(k, String(v));
+        for (const f of regPhotos) fd.append("photos", f);
+        res = await fetch("/api/auth/register", { method: "POST", body: fd });
+      } else {
+        res = await fetch("/api/auth/register", {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ...payload, phone: reg.phone.trim(), email: reg.email.trim(), lat: storeLoc!.lat, lng: storeLoc!.lng, geoSource: storeLoc!.source }),
+        });
+      }
       const d = await res.json();
       if (!res.ok) return setError(d.error ?? "Registration failed. Please try again.");
+      if (d.warning) toast.warning(d.warning);
       setReg(emptyReg);
       setStoreLoc(emptyLoc);
+      setRegPhotos([]);
       setRegErrors({});
       setStep("registered");
     } finally {
@@ -475,6 +494,40 @@ function AccountInner() {
                     Saved location: {customer.city || "no city"} {customer.pincode ? `· ${customer.pincode}` : ""} —{" "}
                     <button onClick={openProfileEditor} className="font-bold text-yellow-700 hover:underline">update location</button>
                   </p>
+                </div>
+              </div>
+
+              {/* STORE PHOTOS — the buyer manages photos of their shop (Cloudinary) */}
+              <div className="overflow-hidden rounded-2xl border bg-white">
+                <div className="flex items-center justify-between border-b bg-gray-50 px-4 py-2.5">
+                  <p className="text-xs font-bold uppercase tracking-wide text-gray-600">Store Photos</p>
+                  <span className="text-[10px] font-bold text-gray-400">{storePhotos.length}/12</span>
+                </div>
+                <div className="p-4">
+                  <StorePhotoManager
+                    photos={storePhotos}
+                    emptyHint="Add clear photos of your shop — it helps our team verify your business and serve you faster."
+                    upload={async (file) => {
+                      const token = getCustomerToken();
+                      const fd = new FormData();
+                      fd.append("photos", file);
+                      const r = await fetch("/api/account/store-photos", { method: "POST", body: fd, headers: token ? { "x-customer-token": token } : undefined });
+                      const d = await r.json();
+                      if (!r.ok) throw new Error(d.error || "Upload failed");
+                      setStorePhotos(d.photos ?? []);
+                      return d.photos?.[d.photos.length - 1] ?? "";
+                    }}
+                    remove={async (url) => {
+                      const token = getCustomerToken();
+                      const r = await fetch("/api/account/store-photos", {
+                        method: "DELETE", headers: { "content-type": "application/json", ...(token ? { "x-customer-token": token } : {}) },
+                        body: JSON.stringify({ url }),
+                      });
+                      const d = await r.json();
+                      if (!r.ok) throw new Error(d.error || "Remove failed");
+                      setStorePhotos(d.photos ?? []);
+                    }}
+                  />
                 </div>
               </div>
 
@@ -768,6 +821,9 @@ function AccountInner() {
                     fitKey={step === "create" ? 1 : 0}
                   />
                   {regErrors.storeLoc && <p className="mt-0.5 text-[11px] text-red-500">{regErrors.storeLoc}</p>}
+
+                  {/* Store photos — uploaded to DMK Mart's Cloudinary with the signup */}
+                  <StorePhotoPicker files={regPhotos} onChange={setRegPhotos} max={SIGNUP_MAX_PHOTOS} />
 
                   <button onClick={doRegister} disabled={busy} className={`${BTN_PRIMARY} mt-3`}>
                     {busy ? "Creating…" : "Create account"}

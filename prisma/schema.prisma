@@ -202,6 +202,10 @@ model Customer {
   // (CustomerProductPrice) still win on top.
   pickupSource       String    @default("") // "" = buyer's own tier column | "tier1".."tier5" = that slab column | "hidden" = NO pickup prices anywhere for this buyer
   deliverySource     String    @default("") // "" = fixed delivery-rate column | "tier1".."tier5" | "pickup" = buyer's pickup price | "hidden" = NO delivery prices anywhere for this buyer
+  // STORE PHOTOS — Cloudinary URLs (JSON array of strings) of the buyer's shop.
+  // Uploaded at signup and manageable by the buyer (My Account) and the admin
+  // (Customer Management). Lives in the dmk-mart/customers/ Cloudinary folder.
+  storePhotos        String    @default("[]")
   // per-product price authority rows (CustomerProductPrice) — admin-override pickup/delivery
   priceOverrides     CustomerProductPrice[]
   orders             Int       @default(0)

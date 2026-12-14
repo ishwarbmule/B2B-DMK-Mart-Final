@@ -9,6 +9,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { customerFromReq, isHttpsReq } from "@/lib/customer-auth";
 import { rankWarehousesForBuyer } from "@/lib/geo";
+import { parseStorePhotos } from "@/lib/cloudinary";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,7 @@ export async function GET(req: NextRequest) {
     gstin: string | null; address: string | null; orders: number; totalSpent: number;
     mustChangePassword: boolean;
     pickupSource?: string; deliverySource?: string;
+    storePhotos?: string;
   };
   const ME_FIELDS = {
     id: true, name: true, shopName: true, phone: true, email: true, customerType: true,
@@ -50,13 +52,15 @@ export async function GET(req: NextRequest) {
   let customer: MeCustomer | null = null;
   let pickupHidden = false;
   let deliveryHidden = false;
+  let storePhotos: string[] = [];
   try {
     customer = await db.customer.findUnique({
       where: { id: customerId },
-      select: { ...ME_FIELDS, pickupSource: true, deliverySource: true },
+      select: { ...ME_FIELDS, pickupSource: true, deliverySource: true, storePhotos: true },
     });
     pickupHidden = customer?.pickupSource === "hidden";
     deliveryHidden = customer?.deliverySource === "hidden";
+    storePhotos = parseStorePhotos(customer?.storePhotos);
   } catch {
     customer = await db.customer.findUnique({ where: { id: customerId }, select: ME_FIELDS });
   }
@@ -97,6 +101,8 @@ export async function GET(req: NextRequest) {
       // cart drawer auto-falls-back to the rate this buyer CAN see.
       pickupHidden,
       deliveryHidden,
+      // STORE PHOTOS — Cloudinary URLs of the buyer's shop (My Account card)
+      storePhotos,
     },
     nearestWarehouse: nearest
       ? { id: nearest.id, name: nearest.name, city: nearest.city, address: nearest.address, phone: nearest.phone, isDefault: nearest.isDefault }

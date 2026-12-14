@@ -11,6 +11,7 @@ import { formatINR } from "@/lib/store";
 import { istDateTime, istDate } from "@/lib/ist";
 import { MAHARASHTRA_LOCATIONS, nearbyLocationsForWarehouse } from "@/lib/maharashtra";
 import StoreLocationPicker, { type PickedLocation } from "@/components/store-map/store-location-picker";
+import { StorePhotoManager, parsePhotos } from "@/components/dmk/store-photos";
 
 /* ══════════════ DASHBOARD ══════════════ */
 type DashData = {
@@ -242,6 +243,8 @@ export function CustomersModule({ token }: { token: string }) {
   const [editForm, setEditForm] = useState<Record<string, string>>({});
   const [editPin, setEditPin] = useState<PickedLocation | null>(null);
   const [editBusy, setEditBusy] = useState(false);
+  // STORE PHOTOS — the buyer's shop photos (Cloudinary), editable in the editor
+  const [editPhotos, setEditPhotos] = useState<string[]>([]);
   // BRAND AUTHORITY — admin picks the brands THIS customer may see (empty = all brands)
   const [allBrands, setAllBrands] = useState<{ id: string; name: string }[]>([]);
   const [brandPick, setBrandPick] = useState<string[]>([]);
@@ -347,6 +350,8 @@ export function CustomersModule({ token }: { token: string }) {
     });
     const lat = Number(c.lat), lng = Number(c.lng);
     setEditPin(c.lat != null && c.lng != null && Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng, source: "MAP" } : null);
+    // STORE PHOTOS — hydrate from the row (crud returns every scalar column)
+    setEditPhotos(parsePhotos(c.storePhotos));
     // brand authority — pre-tick the saved list (missing/corrupt → empty = all brands)
     try {
       const parsed: unknown = JSON.parse(String(c.visibleBrands || "[]"));
@@ -642,6 +647,31 @@ export function CustomersModule({ token }: { token: string }) {
                             autoQuery={[editForm.city, editForm.pincode].filter(Boolean).join(" ")}
                             compact
                             fitKey={editPanel ? 1 : 0}
+                          />
+                        </div>
+                        {/* STORE PHOTOS — view / add / remove the buyer's shop photos (Cloudinary) */}
+                        <div className="md:col-span-3">
+                          <label className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-gray-600">
+                            <Users className="h-3.5 w-3.5 text-yellow-600" /> Store photos
+                            <span className="font-normal text-gray-400">— shop photos uploaded by the customer or by you (Cloudinary dmk-mart/customers)</span>
+                            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[9px] font-bold text-gray-500">{editPhotos.length}/12</span>
+                          </label>
+                          <StorePhotoManager
+                            compact
+                            photos={editPhotos}
+                            emptyHint="No store photos yet — add clear photos of the customer's shop for delivery & verification."
+                            upload={async (file) => {
+                              const fd = new FormData();
+                              fd.append("photos", file);
+                              const d = await call(`/api/admin/customers/${String(c.id)}/store-photos`, { method: "POST", body: fd });
+                              setEditPhotos(d.photos ?? []);
+                              toast.success("Photo uploaded to Cloudinary");
+                              return (d.photos ?? [])[d.photos.length - 1] ?? "";
+                            }}
+                            remove={async (url) => {
+                              const d = await call(`/api/admin/customers/${String(c.id)}/store-photos`, { method: "DELETE", body: JSON.stringify({ url }) });
+                              setEditPhotos(d.photos ?? []);
+                            }}
                           />
                         </div>
                         {/* BRAND AUTHORITY — the admin decides which brands this customer sees */}

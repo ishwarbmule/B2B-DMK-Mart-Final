@@ -183,6 +183,13 @@ model Customer {
   lng          Float?
   geoSource    String   @default("") // MAP | GPS | ADMIN
   geoUpdatedAt DateTime?
+  // STORE PHOTOS — Cloudinary URLs (JSON array of strings) of the buyer's shop.
+  storePhotos  String   @default("[]")
+  // BRAND VISIBILITY + CUSTOMER-WIDE PRICE AUTHORITY — parity with the postgres
+  // schema (admin picks visible brands; pickup/delivery price source per customer).
+  visibleBrands String  @default("[]")
+  pickupSource  String  @default("") // "" = buyer's own tier column | tier column | "hidden"
+  deliverySource String @default("") // "" = fixed delivery-rate column | tier column | "pickup" | "hidden"
   orders       Int      @default(0)
   totalSpent   Float    @default(0)
   createdAt    DateTime @default(now())
@@ -281,6 +288,12 @@ model Warehouse {
   city      String   @default("")
   phone     String   @default("")
   image     String   @default("") // godown photo shown on the customer warehouse-chooser (admin uploads/edits)
+  // Store map pin + service area — parity with the postgres schema: the buyer's
+  // profile city hit against nearbyCities auto-selects this godown (rankWarehousesForBuyer).
+  lat          Float?
+  lng          Float?
+  geoSource    String   @default("") // ADMIN = pin placed from the admin Store Map
+  nearbyCities String   @default("[]") // JSON string[] — cities/towns this godown serves
   isDefault Boolean  @default(false)
   active    Boolean  @default(true)
   sortOrder Int      @default(0)

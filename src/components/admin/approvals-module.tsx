@@ -5,11 +5,13 @@ import { BadgeCheck, MessageCircle, RefreshCcw, UserCheck, UserX, Wallet, Phone,
 import { toast } from "sonner";
 import { api, ModuleHeader } from "./ui-bits";
 import { istDate } from "@/lib/ist";
+import { StorePhotoStrip, parsePhotos } from "@/components/dmk/store-photos";
 
 type PendingCustomer = {
   id: string; name: string; shopName: string; phone: string; email: string; gstin: string;
   address: string; city: string; pincode: string; customerType: string; createdAt: string;
   orders: number; totalSpent: number; waText: string;
+  storePhotos?: string; // JSON array of Cloudinary URLs (shop photos uploaded at signup)
 };
 
 const TYPE_OPTIONS = [
@@ -97,6 +99,8 @@ export function ApprovalsModule({ token }: { token: string }) {
                     <span className="rounded bg-gray-100 px-1.5 py-0.5">Applied {istDate(c.createdAt)}</span>
                     <span className="rounded bg-gray-100 px-1.5 py-0.5">Self-declared: {TYPE_OPTIONS.find((t) => t.key === c.customerType)?.label ?? c.customerType}</span>
                   </div>
+                  {/* STORE PHOTOS — shop photos uploaded at signup; click a photo to open it full size */}
+                  <StorePhotoStrip photos={parsePhotos(c.storePhotos)} />
                 </div>
                 <div className="flex flex-wrap items-end gap-2">
                   <div>
