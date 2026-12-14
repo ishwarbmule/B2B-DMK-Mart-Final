@@ -152,7 +152,12 @@
    public hostname documented in the file).
 4. **Cron**: daily 05:00 IST deep sync via `?key=CRON_SECRET` (crontab example in
    deployment doc).
-5. **DNS**: point the domain at Hostinger, set `NEXT_PUBLIC_SITE_URL=https://<domain>`,
+5. **Builder-panel deploys** (git → build → publish): set **Runtime = Node.js 22**
+   (not Bun — Next 16 Turbopack's PostCSS child process dies under Bun and the
+   build panics), **Build command = `npm run build:hostinger`** (dedicated
+   webpack build, validated locally), **Start command = `npm start`** (now runs
+   plain Node). Vercel keeps its own Turbopack build — unchanged.
+6. **DNS**: point the domain at Hostinger, set `NEXT_PUBLIC_SITE_URL=https://<domain>`,
    rebuild. Vercel keeps working in parallel during migration.
 
 ## 6. Remaining / Optional Backlog

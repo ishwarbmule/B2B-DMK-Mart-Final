@@ -20,6 +20,24 @@ hostname.
 > (2 GB RAM recommended; 1 GB works with the swap step below). If your ERP
 > already runs on a VPS, the website can live on that same machine.
 
+## Using the Hostinger builder panel (git → build → publish)
+
+If you deploy by pointing the panel at the GitHub repo instead of the manual
+PM2 steps below, set the panel like this — **the defaults will fail**:
+
+| Panel setting | Set it to | Why |
+|---|---|---|
+| Runtime | **Node.js 22** (NOT Bun) | Next.js 16's Turbopack spawns a `node` child process for the Tailwind v4 PostCSS pipeline; under the Bun runtime that child dies instantly and the build panics (`node process exited before we could connect`). Node 22 is also what PM2/nginx docs below assume. |
+| Build command | `npm run build:hostinger` | Dedicated webpack build for the VPS. Webpack runs the CSS pipeline in-process — no spawned child, no panic — and still produces the standalone output. (Vercel keeps its own `npm run build` with Turbopack, which works fine there.) |
+| Start command | `npm start` (runs `node .next/standalone/server.js` on port 3000) | The old `start` used Bun; it now uses plain Node so it works with the Node runtime. |
+| Output directory | `.next` (panel default) | fine — the build copies static assets into `.next/standalone/` itself |
+| Environment | load from `.env` (already supported — your log shows it) | keep the same `.env` file you filled in |
+
+One-time checklist if the build still dies on a 1 GB VPS: add swap
+(`fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile`)
+— builds are memory-hungry and OOM kills look like random process deaths.
+Also ignore `npm audit` warnings during install — they do not block the build.
+
 ## The provided files
 
 | File | What it is |
