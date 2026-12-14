@@ -14,7 +14,7 @@ if (!erp.erp_db_host || !erp.erp_db_user) throw new Error("ERP creds not found i
 
 const env = `# ============================================================
 # B2B DMK Mart — PRODUCTION .env for the HOSTINGER SERVER
-# Generated 2026-12-10 from the values the live site uses.
+# Generated 2026-12-14 (launch day) from the values the live site uses.
 #
 # WHERE THIS FILE GOES: project root on the Hostinger VPS, e.g.
 #   /root/dmk-mart/.env        (keep it out of git — chmod 600)
@@ -49,6 +49,10 @@ ERP_MYSQL_DATABASE="${erp.erp_db_name}"
 # the domain at the Hostinger server, change it to https://<your-domain> and
 # rebuild (npm run build) so sitemap/robots links follow.
 NEXT_PUBLIC_SITE_URL="https://b2b-dmk-mart.vercel.app"
+# After DNS points at this server: change to https://<your-domain> and rebuild.
+
+# --- 3b. Admin-portal build label (cosmetic — shown in the panel footer) ---
+NEXT_PUBLIC_PORTAL_BUILD="production"
 
 # --- 4. Admin panel login — the REAL production credentials ---
 ADMIN_LOGIN_ID="B2B DMK Mart"
