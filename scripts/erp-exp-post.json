@@ -1,0 +1,176 @@
+{
+ "post": [
+  [
+   "HIMHIM0018",
+   "name | dealer db=481 erp=0 | mrp db=962 erp=0 | delivery db=257 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0016",
+   "name | dealer db=262 erp=0 | mrp db=524 erp=0 | delivery db=141 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0022",
+   "name | dealer db=82 erp=80.16 | mrp db=164 erp=160.32 | delivery db=46 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0025",
+   "name | delivery db=130 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0020",
+   "name | dealer db=53 erp=52.7 | mrp db=106 erp=105.4 | delivery db=31 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0021",
+   "name | dealer db=65 erp=0 | mrp db=129 erp=0 | delivery db=36 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0004",
+   "name | dealer db=280 erp=0 | mrp db=560 erp=0 | delivery db=150 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0008",
+   "name | dealer db=12 erp=0 | mrp db=24 erp=0 | delivery db=8 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0010",
+   "name | dealer db=29 erp=0 | mrp db=58 erp=0 | delivery db=17 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0003",
+   "name | dealer db=301 erp=460 | mrp db=940 erp=920 | delivery db=254 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0026",
+   "name | dealer db=346 erp=344.5 | mrp db=691 erp=689 | delivery db=187 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0015",
+   "name | dealer db=163 erp=0 | mrp db=326 erp=0 | delivery db=89 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0014",
+   "name | dealer db=109 erp=0 | mrp db=218 erp=0 | delivery db=60 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0005",
+   "name | dealer db=210 erp=0 | mrp db=420 erp=0 | delivery db=108 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0019",
+   "name | delivery db=21 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0001",
+   "name | delivery db=561 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0029",
+   "name | dealer db=1111 erp=1110 | mrp db=2221 erp=2220 | delivery db=596 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0023",
+   "name | dealer db=114 erp=0 | mrp db=228 erp=0 | delivery db=62 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0027",
+   "name | dealer db=488 erp=490 | mrp db=976 erp=980 | delivery db=264 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0002",
+   "name | delivery db=677 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0024",
+   "name | dealer db=108 erp=160 | delivery db=88 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0017",
+   "name | dealer db=352 erp=0 | mrp db=704 erp=0 | delivery db=189 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0013",
+   "name | dealer db=77 erp=0 | mrp db=153 erp=0 | delivery db=43 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0011",
+   "name | dealer db=37 erp=0 | mrp db=75 erp=0 | delivery db=22 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0009",
+   "name | dealer db=17 erp=0 | mrp db=34 erp=0 | delivery db=11 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0007",
+   "name | dealer db=7 erp=0 | mrp db=14 erp=0 | delivery db=6 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0012",
+   "name | dealer db=53 erp=0 | mrp db=105 erp=0 | delivery db=30 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0028",
+   "name | delivery db=384 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMHIM0006",
+   "name | delivery db=235 erp=0 | company db=\"HIMALAYA THERMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "PHDPOLY0010",
+   "delivery db=75 erp=73"
+  ],
+  [
+   "PHDPOLY0001",
+   "delivery db=102 erp=107"
+  ],
+  [
+   "PHDPOLY0007",
+   "delivery db=152 erp=155"
+  ],
+  [
+   "PHDPOLY0002",
+   "delivery db=119 erp=123"
+  ],
+  [
+   "PHDPOLY0006",
+   "delivery db=119 erp=123"
+  ],
+  [
+   "PARIWA0226",
+   "name | delivery db=0 erp=3"
+  ],
+  [
+   "PARIWA0076",
+   "dealer db=0 erp=148 | mrp db=0 erp=296 | delivery db=0 erp=82"
+  ],
+  [
+   "HIMALA0004",
+   "name | dealer db=880 erp=745.76 | mrp db=1320 erp=1491.52 | company db=\"HIMALAYA THRMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMALA0002",
+   "name | dealer db=380 erp=0 | mrp db=570 erp=0 | company db=\"HIMALAYA THRMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMALA0006",
+   "name | dealer db=897 erp=830.5 | mrp db=1346 erp=1661 | company db=\"HIMALAYA THRMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMALA0003",
+   "name | dealer db=500 erp=576.28 | mrp db=750 erp=1152.56 | company db=\"HIMALAYA THRMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMALA0001",
+   "name | dealer db=280 erp=0 | mrp db=420 erp=0 | company db=\"HIMALAYA THRMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMALA0007",
+   "name | dealer db=680 erp=576.28 | mrp db=1020 erp=1152.56 | company db=\"HIMALAYA THRMOPLAST\" erp=\"Himalay Thermoplast\""
+  ],
+  [
+   "HIMALA0005",
+   "name | dealer db=837 erp=779.66 | mrp db=1256 erp=1559.32 | company db=\"HIMALAYA THRMOPLAST\" erp=\"Himalay Thermoplast\""
+  ]
+ ]
+}
