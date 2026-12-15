@@ -20,7 +20,6 @@ import {
   ActivityIndicator,
   Alert,
   Animated,
-  Dimensions,
   Easing,
   Image,
   Linking,
@@ -45,6 +44,7 @@ import type {
 import { C, Spacing } from "../components/ui";
 import { ProductCard } from "../components/ProductCard";
 import { deliveryUnitPrice, discountPct, formatINR, piecePriceOf } from "../lib/pricing";
+import { cdn } from "../lib/img";
 
 export type Nav = { navigate: (s: string, p?: unknown) => void };
 export type OpenList = (params: Record<string, unknown>, title: string) => void;
@@ -285,8 +285,6 @@ export function HeroSliderSection({ catalog, openList, nav }: { catalog: Catalog
     return () => clearInterval(t);
   }, [n]);
   if (!n) return null;
-  const W = Dimensions.get("window").width - Spacing.xl * 2;
-  const H = Math.min(440, Math.round(W * 1.18));
   const s: Slider = sliders[idx % n];
   const dark = (s.textColor ?? "DARK") !== "LIGHT";
   const ink = dark ? "#111827" : "#FFFFFF";
@@ -299,11 +297,12 @@ export function HeroSliderSection({ catalog, openList, nav }: { catalog: Catalog
     l: Math.max(14, Math.min(24, Math.round((s.padLeft ?? 50) * 0.4))),
   };
   const chips = (s.chips ?? "").split(",").map((c) => c.trim()).filter(Boolean);
+  const heroImg = cdn(s.mobileImage || s.image, 800);
   return (
     <View>
-      <View style={{ borderRadius: 16, overflow: "hidden", backgroundColor: "#FFF6E0", height: H }}>
-        {s.mobileImage || s.image ? (
-          <Image source={{ uri: s.mobileImage || s.image }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+      <View style={{ borderRadius: 16, overflow: "hidden", backgroundColor: "#FFF6E0", height: 340 }}>
+        {heroImg ? (
+          <Image source={{ uri: heroImg }} style={StyleSheet.absoluteFill} resizeMode="cover" />
         ) : (
           <View style={[StyleSheet.absoluteFill, { backgroundColor: "#FBE8B4" }]} />
         )}
@@ -373,8 +372,8 @@ export function BrandStripSection({
         {brands.map((b: Brand) => (
           <Pressable key={b.id} style={sh.brandCard} onPress={() => openList({ brand: b.slug }, b.name)}>
             <View style={{ height: 56, width: 56, alignItems: "center", justifyContent: "center" }}>
-              {b.logo ? (
-                <Image source={{ uri: b.logo }} style={{ width: 56, height: 56 }} resizeMode="contain" />
+              {cdn(b.logo, 120) ? (
+                <Image source={{ uri: cdn(b.logo, 120) }} style={{ width: 56, height: 56 }} resizeMode="contain" />
               ) : (
                 <Text style={{ fontSize: 18, fontWeight: "900", color: "#D1D5DB" }}>{b.name.slice(0, 2).toUpperCase()}</Text>
               )}
@@ -418,8 +417,8 @@ export function CategoryGridSection({
         {tops.map((x: TopCategory) => (
           <Pressable key={x.id} style={{ width: 104, marginRight: 12 }} onPress={() => openList({ top: x.id }, x.name)}>
             <View style={{ width: 104, height: 104, borderRadius: 16, borderWidth: 1, borderColor: C.lightGray, backgroundColor: "#fff", overflow: "hidden" }}>
-              {x.image ? (
-                <Image source={{ uri: x.image }} style={{ width: 104, height: 104 }} resizeMode="cover" />
+              {cdn(x.image, 220) ? (
+                <Image source={{ uri: cdn(x.image, 220) }} style={{ width: 104, height: 104 }} resizeMode="cover" />
               ) : (
                 <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#FFF6E0" }}>
                   <Text style={{ fontSize: 34 }}>{x.emoji}</Text>
@@ -457,10 +456,11 @@ function DealMiniCard({ p, onOpen }: { p: ApiProduct; onOpen: () => void }) {
     setAdded(true);
     setTimeout(() => setAdded(false), 1200);
   };
+  const img = cdn(p.image, 400);
   return (
     <Pressable style={sh.mini} onPress={onOpen}>
       <View>
-        {p.image ? <Image source={{ uri: p.image }} style={sh.miniImg} /> : <View style={[sh.miniImg, { backgroundColor: "#F9FAFB" }]} />}
+        {img ? <Image source={{ uri: img }} style={sh.miniImg} /> : <View style={[sh.miniImg, { backgroundColor: "#F9FAFB" }]} />}
         {p.inStock ? <View style={{ position: "absolute", right: 8, top: 8, width: 8, height: 8, borderRadius: 4, backgroundColor: "#22C55E", borderWidth: 1.5, borderColor: "#fff" }} /> : null}
         {disc > 0 ? (
           <View style={{ position: "absolute", left: 8, top: 8, backgroundColor: "#EF4444", borderRadius: 999, paddingHorizontal: 7, paddingVertical: 2 }}>
@@ -592,22 +592,23 @@ function ReadyToDispatchGrid({ nav }: { nav: Nav }) {
     let dead = false;
     (async () => {
       try {
-        const first = await endpoints.products({ flag: "top", flagAll: 1, limit: 60, page: 1 });
-        if (dead) return;
-        const all: ApiProduct[] = [...(first.products ?? [])];
-        const pages = Math.min(first.pages ?? 1, 20);
-        for (let start = 2; start <= pages; start += 4) {
-          const batch = await Promise.all(
-            Array.from({ length: Math.min(4, pages - start + 1) }, (_, k) =>
-              endpoints.products({ flag: "top", flagAll: 1, limit: 60, page: start + k }).catch(() => null),
-            ),
-          );
-          if (dead) return;
-          for (const d of batch) if (d?.products?.length) all.push(...d.products);
-        }
+        // HOMEPAGE PREVIEW — two pages max (48 products). The website loads every
+        // dispatch SKU here, but a phone cannot mount 600 image cards in one
+        // ScrollView without stuttering (and low-RAM devices get killed outright);
+        // the Dispatch TAB carries the full company-wise list.
+        const pages = 2;
+        const batch = await Promise.all(
+          Array.from({ length: pages }, (_, k) =>
+            endpoints.products({ flag: "top", limit: 24, page: k + 1 }).catch(() => null),
+          ),
+        );
         if (dead) return;
         const seen = new Set<string>();
-        setProducts(all.filter((p) => (seen.has(p.id) ? false : (seen.add(p.id), true))));
+        const all: ApiProduct[] = [];
+        for (const d of batch) {
+          for (const p of d?.products ?? []) if (!seen.has(p.id)) (seen.add(p.id), all.push(p));
+        }
+        setProducts(all);
       } catch {
         /* keep whatever loaded */
       } finally {
@@ -630,7 +631,10 @@ function ReadyToDispatchGrid({ nav }: { nav: Nav }) {
       if (last && last.company === name) last.items.push(p);
       else runs.push({ company: name, items: [p], fallback });
     }
-    return [...runs.filter((r) => !r.fallback), ...runs.filter((r) => r.fallback)];
+    const ordered = [...runs.filter((r) => !r.fallback), ...runs.filter((r) => r.fallback)];
+    // show the first four companies on the phone — enough to feel like the site,
+    // light enough that the homepage scrolls at full speed while images load
+    return ordered.slice(0, 4);
   }, [products]);
 
   if (loading)
@@ -689,8 +693,8 @@ function BrandProductsGrid({ catalog, openList, nav }: { catalog: Catalog; openL
         {brands.map((b: Brand) => (
           <Pressable key={b.id} style={sh.brandCard} onPress={() => openList({ brand: b.slug }, b.name)}>
             <View style={{ height: 64, width: 64, alignItems: "center", justifyContent: "center" }}>
-              {b.logo ? (
-                <Image source={{ uri: b.logo }} style={{ width: 64, height: 64 }} resizeMode="contain" />
+              {cdn(b.logo, 120) ? (
+                <Image source={{ uri: cdn(b.logo, 120) }} style={{ width: 64, height: 64 }} resizeMode="contain" />
               ) : (
                 <Text style={{ fontSize: 20, fontWeight: "900", color: "#D1D5DB" }}>{b.name.slice(0, 2).toUpperCase()}</Text>
               )}
@@ -777,8 +781,8 @@ export function AdsStripSection({
             style={{ height: 176, width: 300, borderRadius: 12, borderWidth: 1, borderColor: "#E5E7EB", backgroundColor: "#F9FAFB", overflow: "hidden", marginRight: 12 }}
             onPress={() => (a.brand?.slug ? openList({ brand: a.brand.slug }, a.brand.name) : a.link && /^https?:/i.test(a.link) ? Linking.openURL(a.link).catch(() => {}) : undefined)}
           >
-            {a.image ? (
-              <Image source={{ uri: a.image }} style={{ width: 300, height: 176 }} resizeMode="cover" />
+            {cdn(a.image, 600) ? (
+              <Image source={{ uri: cdn(a.image, 600) }} style={{ width: 300, height: 176 }} resizeMode="cover" />
             ) : (
               <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: "#FFF6E0", width: 300 }}>
                 <Text style={{ fontSize: 24 }}>📣</Text>

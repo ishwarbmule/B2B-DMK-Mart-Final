@@ -34,6 +34,7 @@ import { OrderSuccessScreen } from "./src/screens/OrderSuccess";
 import { OrdersScreen } from "./src/screens/Orders";
 import { AccountScreen } from "./src/screens/Account";
 import { CompaniesScreen } from "./src/screens/Companies";
+import { ReadyToDispatchScreen } from "./src/screens/ReadyToDispatch";
 
 const Stack = createNativeStackNavigator();
 const Tabs = createBottomTabNavigator();
@@ -47,6 +48,32 @@ const TAB_META: Record<string, { icon: string; label: string }> = {
   Account: { icon: "👤", label: "My Account" },
 };
 
+/** stable per-screen wrapper identity — created ONCE at module level, never
+ *  inside render, so React Navigation never remounts a tab screen */
+function TabShell({ children }: { children: React.ReactNode }) {
+  const insets = useSafeAreaInsets();
+  return <View style={{ flex: 1, paddingTop: Math.max(insets.top, 24) }}>{children}</View>;
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function TabShellWrap(P: React.ComponentType<any>): React.ComponentType<any> {
+  function TabShellWrapped(props: Record<string, unknown>) {
+    return (
+      <TabShell>
+        {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
+        <P {...(props as any)} />
+      </TabShell>
+    );
+  }
+  return TabShellWrapped;
+}
+const DispatchTab = TabShellWrap(ReadyToDispatchScreen);
+const CompaniesTab = TabShellWrap(CompaniesScreen);
+const HomeTab = TabShellWrap(HomeScreen);
+const CartTab = TabShellWrap(CartScreen);
+const AccountTab = TabShellWrap(AccountScreen);
+/** boot-time godown picker renders headerless too — same top-bar inset needed */
+const WarehouseSelectBoot = TabShellWrap(WarehouseSelectScreen);
+
 type TabBarProps = {
   state: { routes: { key: string; name: string }[]; index: number };
   navigation: { navigate: (name: string) => void };
@@ -54,8 +81,10 @@ type TabBarProps = {
 };
 
 function TabBar({ state, navigation, cartCount: count }: TabBarProps) {
+  // gesture-bar inset so labels never sit behind the Android pill / iOS home bar
+  const insets = useSafeAreaInsets();
   return (
-    <View style={tab.wrap}>
+    <View style={[tab.wrap, { paddingBottom: Math.max(insets.bottom, 6) }]}>
       {state.routes.map((route, i) => {
         const focused = state.index === i;
         const meta = TAB_META[route.name] ?? { icon: "•", label: route.name };
@@ -94,27 +123,16 @@ function MainTabs() {
   return (
     <Tabs.Navigator
       tabBar={(props) => <TabBar state={props.state} navigation={props.navigation} cartCount={count} />}
+      // the HOMEPAGE opens first — every cold start lands on Home
+      initialRouteName="Home"
       screenOptions={{ headerShown: false }}
     >
-      <Tabs.Screen
-        name="ReadyToDispatch"
-        component={ProductListScreen as never}
-        initialParams={{ params: { flag: "top", flagAll: 1 }, title: "Ready to Dispatch" }}
-      />
-      <Tabs.Screen name="Companies" component={CompaniesScreen as never} />
-      <Tabs.Screen name="Home" component={HomeScreen as never} />
-      <Tabs.Screen name="Cart" component={CartScreen as never} />
-      <Tabs.Screen name="Account" component={AccountScreen as never} />
+      <Tabs.Screen name="ReadyToDispatch" component={DispatchTab as never} />
+      <Tabs.Screen name="Companies" component={CompaniesTab as never} />
+      <Tabs.Screen name="Home" component={HomeTab as never} />
+      <Tabs.Screen name="Cart" component={CartTab as never} />
+      <Tabs.Screen name="Account" component={AccountTab as never} />
     </Tabs.Navigator>
-  );
-}
-
-function Boot() {
-  return (
-    <View style={{ flex: 1, backgroundColor: C.ink, alignItems: "center", justifyContent: "center" }}>
-      <Text style={{ color: C.yellow, fontSize: 26, fontWeight: "900", letterSpacing: 1 }}>DMK Mart B2B</Text>
-      <ActivityIndicator color={C.yellow} style={{ marginTop: 16 }} />
-    </View>
   );
 }
 
@@ -139,7 +157,7 @@ function Root({ splashDone }: { splashDone: boolean }) {
   if (!warehouse) {
     return (
       <Stack.Navigator screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="WarehouseSelect" component={WarehouseSelectScreen as never} />
+        <Stack.Screen name="WarehouseSelect" component={WarehouseSelectBoot as never} />
         <Stack.Screen name="ChangePassword" component={ChangePasswordScreen as never} />
       </Stack.Navigator>
     );

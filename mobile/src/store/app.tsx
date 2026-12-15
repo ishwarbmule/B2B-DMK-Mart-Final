@@ -25,6 +25,9 @@ type AppState = {
   warehouse: Warehouse | null;
   warehouses: Warehouse[];
   catalog: Catalog | null;
+  /** true while a network refresh of the catalog is in flight (first paint
+   *  still comes instantly from the AsyncStorage cache) */
+  catalogRefreshing: boolean;
   cart: CartLine[];
   // actions
   loginDone: (token: string, customer: Customer) => Promise<void>;
@@ -36,6 +39,8 @@ type AppState = {
   clearCart: () => void;
   logout: () => Promise<void>;
 };
+
+const CATALOG_CACHE_KEY = "dmk_catalog_cache_v1";
 
 const Ctx = createContext<AppState | null>(null);
 
@@ -51,27 +56,60 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [warehouse, setWarehouse] = useState<Warehouse | null>(null);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [catalog, setCatalog] = useState<Catalog | null>(null);
+  const [catalogRefreshing, setCatalogRefreshing] = useState(false);
   const [cart, setCart] = useState<CartLine[]>([]);
+  /** single in-flight catalog request — every caller awaits the same fetch */
+  const catalogInFlight = React.useRef<Promise<void> | null>(null);
 
   const persistCart = (lines: CartLine[]) => {
     setCart(lines);
     AsyncStorage.setItem(KEYS.cart, JSON.stringify(lines)).catch(() => {});
   };
 
-  // boot — restore token → /me → warehouse → cart
+  /** Start the catalog fetch ONCE; concurrent callers share the same promise.
+   *  Boot kicks this off during the 4-second intro so the homepage is already
+   *  loaded the moment the splash fades — no extra wait on the Home tab. */
+  const loadCatalog = React.useCallback(async (): Promise<void> => {
+    if (catalogInFlight.current) return catalogInFlight.current;
+    const run = (async () => {
+      setCatalogRefreshing(true);
+      try {
+        const c = await endpoints.catalog();
+        setCatalog(c);
+        AsyncStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify(c)).catch(() => {});
+      } finally {
+        catalogInFlight.current = null;
+        setCatalogRefreshing(false);
+      }
+    })();
+    catalogInFlight.current = run;
+    return run;
+  }, []);
+
+  // boot — restore session → /me → warehouse, and paint the catalog from the
+  // local cache IMMEDIATELY (stale-while-revalidate: the homepage renders with
+  // last session's data in ~0 ms, the fresh copy lands in the background).
   useEffect(() => {
     (async () => {
       try {
-        const [token, whRaw, cartRaw] = await Promise.all([
+        const [token, whRaw, cartRaw, catalogRaw] = await Promise.all([
           AsyncStorage.getItem(KEYS.token),
           AsyncStorage.getItem(KEYS.warehouse),
           AsyncStorage.getItem(KEYS.cart),
+          AsyncStorage.getItem(CATALOG_CACHE_KEY),
         ]);
         if (cartRaw) {
           try {
             setCart(JSON.parse(cartRaw) as CartLine[]);
           } catch { /* ignore */ }
         }
+        if (catalogRaw) {
+          try {
+            setCatalog(JSON.parse(catalogRaw) as Catalog);
+          } catch { /* ignore */ }
+        }
+        // warm the network catalog DURING the intro splash — parallel with /me
+        loadCatalog().catch(() => {});
         if (token) {
           setAuth(token, "");
           try {
@@ -96,6 +134,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setBooting(false);
       }
     })();
+    // loadCatalog is a stable useCallback — safe to omit from deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const loginDone = async (token: string, cust: Customer) => {
@@ -121,11 +161,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setAuth(token, w.id);
     await AsyncStorage.setItem(KEYS.warehouse, w.id).catch(() => {});
     if (token) await endpoints.selectWarehouse(w.id).catch(() => {});
-  };
-
-  const loadCatalog = async () => {
-    const c = await endpoints.catalog();
-    setCatalog(c);
+    // warehouse scope changes the product/brand payloads → refresh the cache
+    loadCatalog().catch(() => {});
   };
 
   const addToCart = (p: ApiProduct, unitType: "SINGLE" | "PACK", qty: number) => {
@@ -159,10 +196,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const value = useMemo<AppState>(
     () => ({
-      booting, customer, warehouse, warehouses, catalog, cart,
+      booting, customer, warehouse, warehouses, catalog, catalogRefreshing, cart,
       loginDone, refreshMe, chooseWarehouse, loadCatalog, addToCart, setLineQty, clearCart, logout,
     }),
-    [booting, customer, warehouse, warehouses, catalog, cart],
+    [booting, customer, warehouse, warehouses, catalog, catalogRefreshing, cart, loadCatalog],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

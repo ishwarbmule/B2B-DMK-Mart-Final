@@ -171,7 +171,7 @@ export type AdNode = {
   brand?: { name: string; slug: string } | null;
 };
 export type SalesPerson = { id: string; name: string };
-export type Company = { name: string; count: number };
+export type Company = { name: string; count: number; logo?: string };
 
 export type Catalog = {
   tops: TopCategory[];

@@ -32,7 +32,7 @@ import {
 } from "./home-sections";
 
 export function HomeScreen({ navigation }: { navigation: { navigate: (s: string, p?: unknown) => void } }) {
-  const { catalog, loadCatalog, warehouse, customer } = useApp();
+  const { catalog, catalogRefreshing, loadCatalog, warehouse, customer } = useApp();
   const [live, setLive] = useState<{ o: Record<string, string>; d: Record<string, string> }>({ o: {}, d: {} });
   const [refreshing, setRefreshing] = useState(false);
   const [err, setErr] = useState("");
@@ -70,7 +70,8 @@ export function HomeScreen({ navigation }: { navigation: { navigate: (s: string,
   return (
     <ScrollView
       style={{ backgroundColor: C.bg, flex: 1 }}
-      contentContainerStyle={{ padding: Spacing.xl, paddingBottom: Spacing.xl * 2 }}
+      contentContainerStyle={{ paddingHorizontal: Spacing.xl, paddingTop: Spacing.s, paddingBottom: Spacing.xl * 2 }}
+      removeClippedSubviews
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={load} />}
     >
       {/* header greeting — the app's stand-in for the site header bar */}
@@ -94,7 +95,16 @@ export function HomeScreen({ navigation }: { navigation: { navigate: (s: string,
       {err ? <Text style={st.err}>{err}</Text> : null}
 
       {!catalog ? (
-        <Text style={st.loading}>Loading the store…</Text>
+        /* first-ever launch with no cache — friendly skeleton, not a stuck text line */
+        <View style={{ marginTop: Spacing.l }}>
+          <View style={st.skelHero} />
+          <View style={st.skelRow}>
+            {[0, 1].map((i) => (
+              <View key={i} style={st.skelCard} />
+            ))}
+          </View>
+          <Text style={st.loading}>{catalogRefreshing ? "Loading the store…" : ""}</Text>
+        </View>
       ) : (
         <>
           {/* Offer banner + marquee — auto-renders only while an offer is live */}
@@ -159,4 +169,7 @@ const st = StyleSheet.create({
   whChipText: { color: C.yellow, fontSize: 11.5, fontWeight: "800" },
   err: { color: C.red, fontSize: 12.5, marginTop: Spacing.m, fontWeight: "600" },
   loading: { color: C.gray, textAlign: "center", marginTop: Spacing.l, fontSize: 13 },
+  skelHero: { height: 300, borderRadius: 16, backgroundColor: "#F3F4F6", marginTop: Spacing.l },
+  skelRow: { flexDirection: "row", gap: 10, marginTop: Spacing.xl },
+  skelCard: { flex: 1, aspectRatio: 0.85, borderRadius: 12, backgroundColor: "#F3F4F6" },
 });
