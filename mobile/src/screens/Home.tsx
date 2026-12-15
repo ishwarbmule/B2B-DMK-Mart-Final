@@ -1,70 +1,79 @@
-/** Home — sliders, category grid, brands strip, Ready-to-Dispatch + Featured
- *  sections (brand-grouped, same data as the website home). */
+/**
+ * Home — the WEBSITE homepage rendered natively, section by section.
+ *
+ * Order / visibility / titles / colours come from the admin Homepage Editor
+ * (Website Management → Homepage Editor → settings.home_sections) — the exact
+ * same JSON the website parses. Every section below mirrors the web one:
+ *   offerHero · brandStrip · categoryGrid · dealsRail (+coupon ticker) ·
+ *   tabbedShowcase · adsStrip · allProducts · deptCards · trustStrip · howItWorks
+ * plus the automatic offer banner + sale marquee from Offers & Campaigns.
+ * The greeting header + search stand in for the site's mobile header bar.
+ */
 import React, { useEffect, useState } from "react";
-import {
-  Dimensions,
-  FlatList,
-  Image,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useApp } from "../store/app";
-import { endpoints, type ApiProduct } from "../lib/api";
+import { endpoints } from "../lib/api";
 import { C, Spacing, styles as ui } from "../components/ui";
-import { ProductCard } from "../components/ProductCard";
+import {
+  AdsStripSection,
+  AllProductsSection,
+  BrandStripSection,
+  CategoryGridSection,
+  DealsRailSection,
+  DeptCardsSection,
+  HeroSliderSection,
+  HowItWorksSection,
+  OfferBlock,
+  TabbedShowcaseSection,
+  TrustStripSection,
+  makeTextFn,
+  parseSections,
+  type OpenList,
+} from "./home-sections";
 
 export function HomeScreen({ navigation }: { navigation: { navigate: (s: string, p?: unknown) => void } }) {
   const { catalog, loadCatalog, warehouse, customer } = useApp();
-  const [q, setQ] = useState("");
-  const [topProducts, setTopProducts] = useState<ApiProduct[]>([]);
-  const [featProducts, setFeatProducts] = useState<ApiProduct[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [live, setLive] = useState<{ o: Record<string, string>; d: Record<string, string> }>({ o: {}, d: {} });
   const [refreshing, setRefreshing] = useState(false);
   const [err, setErr] = useState("");
-  const sliderW = Dimensions.get("window").width - Spacing.xl * 2;
+
+  useEffect(() => {
+    if (!catalog) loadCatalog().catch(() => {});
+    // admin live-edited texts (same source the website's LiveText uses)
+    endpoints
+      .siteContent()
+      .then((d) => setLive({ o: d.overrides ?? {}, d: d.defaults ?? {} }))
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const t = makeTextFn(live.o, live.d);
+  const sections = parseSections(catalog?.settings?.home_sections);
+  const openList: OpenList = (params, title) => navigation.navigate("ProductList", { params, title });
 
   const load = async () => {
     setErr("");
+    setRefreshing(true);
     try {
-      if (!catalog) await loadCatalog();
-      const [t, f] = await Promise.all([
-        endpoints.products({ flag: "top", flagAll: 1, limit: 60 }),
-        endpoints.products({ flag: "featured", flagAll: 1, limit: 60 }),
-      ]);
-      setTopProducts(t.products ?? []);
-      setFeatProducts(f.products ?? []);
+      await loadCatalog();
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not load the store");
     } finally {
-      setLoading(false);
       setRefreshing(false);
     }
   };
 
-  useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [warehouse?.id]);
-
-  const openList = (params: Record<string, unknown>, title: string) =>
-    navigation.navigate("ProductList", { params, title });
-
-  const sliders = (catalog?.sliders ?? []).slice(0, 5);
-  const tops = catalog?.tops ?? [];
-  const brands = catalog?.brands ?? [];
+  const offer = catalog?.activeOffer ?? null;
+  const bodyEmpty =
+    catalog && (catalog.sliders ?? []).length === 0 && (catalog.brands ?? []).length === 0 && (catalog.tops ?? []).length === 0;
 
   return (
     <ScrollView
       style={{ backgroundColor: C.bg, flex: 1 }}
       contentContainerStyle={{ padding: Spacing.xl, paddingBottom: Spacing.xl * 2 }}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={load} />}
     >
-      {/* header greeting */}
+      {/* header greeting — the app's stand-in for the site header bar */}
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         <View>
           <Text style={{ fontSize: 11, fontWeight: "800", color: C.gray, textTransform: "uppercase", letterSpacing: 0.5 }}>
@@ -84,104 +93,62 @@ export function HomeScreen({ navigation }: { navigation: { navigate: (s: string,
 
       {err ? <Text style={st.err}>{err}</Text> : null}
 
-      {/* sliders */}
-      {sliders.length > 0 && (
-        <FlatList
-          horizontal
-          pagingEnabled
-          showsHorizontalScrollIndicator={false}
-          data={sliders}
-          keyExtractor={(s) => s.id}
-          style={{ marginTop: Spacing.m, marginHorizontal: -Spacing.xl }}
-          renderItem={({ item: s }) => (
-            <Pressable
-              style={{ width: Dimensions.get("window").width, paddingHorizontal: Spacing.xl }}
-              onPress={() => openList({ flag: "top", flagAll: 1 }, "Ready to Dispatch")}
-            >
-              {s.mobileImage || s.image ? (
-                <Image source={{ uri: s.mobileImage || s.image }} style={{ width: sliderW, height: sliderW * 0.62, borderRadius: 16, backgroundColor: "#111" }} resizeMode="cover" />
-              ) : null}
-            </Pressable>
-          )}
-        />
-      )}
-
-      {/* categories */}
-      <Text style={st.section}>Shop by category</Text>
-      <View style={st.catGrid}>
-        {tops.map((t) => (
-          <Pressable key={t.id} style={[st.catTile, { backgroundColor: t.color || C.yellow }]} onPress={() => openList({ top: t.id }, t.name)}>
-            {t.image ? (
-              <Image source={{ uri: t.image }} style={st.catImg} />
-            ) : (
-              <Text style={{ fontSize: 26 }}>{t.emoji || "🧺"}</Text>
-            )}
-            <Text style={st.catName} numberOfLines={2}>{t.name}</Text>
-          </Pressable>
-        ))}
-      </View>
-
-      {/* brands */}
-      {brands.length > 0 && (
+      {!catalog ? (
+        <Text style={st.loading}>Loading the store…</Text>
+      ) : (
         <>
-          <Text style={st.section}>Top brands</Text>
-          <FlatList
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            data={brands}
-            keyExtractor={(b) => b.id}
-            contentContainerStyle={{ gap: Spacing.m, paddingRight: Spacing.xl }}
-            renderItem={({ item: b }) => (
-              <Pressable style={st.brandTile} onPress={() => openList({ brand: b.slug }, b.name)}>
-                {b.logo ? (
-                  <Image source={{ uri: b.logo }} style={{ width: 56, height: 56, borderRadius: 10, backgroundColor: "#fff" }} resizeMode="contain" />
-                ) : (
-                  <View style={[st.brandPh, { backgroundColor: b.color || C.ink }]}><Text style={{ color: C.yellow, fontWeight: "900" }}>{b.name.slice(0, 2).toUpperCase()}</Text></View>
-                )}
-                <Text style={st.brandName} numberOfLines={1}>{b.name}</Text>
-              </Pressable>
-            )}
-          />
-        </>
-      )}
+          {/* Offer banner + marquee — auto-renders only while an offer is live */}
+          {offer ? (
+            <View style={{ marginTop: Spacing.xl }}>
+              <OfferBlock offer={offer} t={t} openList={openList} nav={navigation} />
+            </View>
+          ) : null}
 
-      {/* ready to dispatch */}
-      {topProducts.length > 0 && (
-        <>
-          <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", marginTop: Spacing.xl }}>
-            <Text style={st.section2}>Ready to Dispatch</Text>
-            <Pressable onPress={() => openList({ flag: "top", flagAll: 1 }, "Ready to Dispatch")}>
-              <Text style={st.seeAll}>See all</Text>
-            </Pressable>
-          </View>
-          <View style={st.grid}>
-            {topProducts.slice(0, 8).map((p) => (
-              <ProductCard key={p.id} p={p} onOpen={() => navigation.navigate("ProductDetail", { product: p })} />
-            ))}
-          </View>
-        </>
-      )}
+          {sections.map((s) => {
+            if (!s.visible) return null;
+            let el: React.ReactNode = null;
+            switch (s.id) {
+              case "offerHero":
+                el = <HeroSliderSection catalog={catalog} openList={openList} nav={navigation} />;
+                break;
+              case "brandStrip":
+                el = <BrandStripSection catalog={catalog} cfg={s} t={t} openList={openList} nav={navigation} />;
+                break;
+              case "categoryGrid":
+                el = <CategoryGridSection catalog={catalog} cfg={s} t={t} openList={openList} />;
+                break;
+              case "dealsRail":
+                el = <DealsRailSection cfg={s} t={t} openList={openList} nav={navigation} coupons={catalog.homeCoupons ?? []} />;
+                break;
+              case "tabbedShowcase":
+                el = <TabbedShowcaseSection catalog={catalog} openList={openList} nav={navigation} />;
+                break;
+              case "adsStrip":
+                el = <AdsStripSection catalog={catalog} cfg={s} t={t} openList={openList} />;
+                break;
+              case "allProducts":
+                el = <AllProductsSection catalog={catalog} cfg={s} t={t} nav={navigation} openList={openList} />;
+                break;
+              case "deptCards":
+                el = <DeptCardsSection catalog={catalog} cfg={s} t={t} openList={openList} />;
+                break;
+              case "trustStrip":
+                el = <TrustStripSection t={t} />;
+                break;
+              case "howItWorks":
+                el = <HowItWorksSection cfg={s} t={t} />;
+                break;
+              default:
+                el = null;
+            }
+            // sections with no data render nothing — exactly like the website
+            return el ? (
+              <View key={s.id} style={{ marginTop: Spacing.xl + 8 }}>{el}</View>
+            ) : null;
+          })}
 
-      {/* featured */}
-      {featProducts.length > 0 && (
-        <>
-          <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", marginTop: Spacing.l }}>
-            <Text style={st.section2}>Featured</Text>
-            <Pressable onPress={() => openList({ flag: "featured", flagAll: 1 }, "Featured")}>
-              <Text style={st.seeAll}>See all</Text>
-            </Pressable>
-          </View>
-          <View style={st.grid}>
-            {featProducts.slice(0, 8).map((p) => (
-              <ProductCard key={p.id} p={p} onOpen={() => navigation.navigate("ProductDetail", { product: p })} />
-            ))}
-          </View>
+          {bodyEmpty ? <Text style={st.loading}>No products in this godown yet.</Text> : null}
         </>
-      )}
-
-      {loading && <Text style={st.loading}>Loading the store…</Text>}
-      {!loading && topProducts.length === 0 && featProducts.length === 0 && !err && (
-        <Text style={st.loading}>No products in this godown yet.</Text>
       )}
     </ScrollView>
   );
@@ -190,17 +157,6 @@ export function HomeScreen({ navigation }: { navigation: { navigate: (s: string,
 const st = StyleSheet.create({
   whChip: { backgroundColor: C.ink, borderRadius: 999, paddingHorizontal: 12, paddingVertical: 6 },
   whChipText: { color: C.yellow, fontSize: 11.5, fontWeight: "800" },
-  section: { fontSize: 16.5, fontWeight: "900", color: C.ink, marginTop: Spacing.xl, marginBottom: Spacing.m },
-  section2: { fontSize: 16.5, fontWeight: "900", color: C.ink },
-  catGrid: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -4 },
-  catTile: { width: "31%", marginHorizontal: 4, marginBottom: 8, borderRadius: 14, paddingVertical: 14, alignItems: "center", overflow: "hidden" },
-  catImg: { width: 44, height: 44, borderRadius: 10 },
-  catName: { fontSize: 11, fontWeight: "800", color: C.ink, textAlign: "center", marginTop: 6, paddingHorizontal: 6 },
-  brandTile: { width: 84, alignItems: "center" },
-  brandPh: { width: 56, height: 56, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  brandName: { fontSize: 10.5, fontWeight: "700", color: C.dark, marginTop: 5, textAlign: "center" },
-  seeAll: { color: C.amber, fontWeight: "800", fontSize: 13 },
-  grid: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -4 },
   err: { color: C.red, fontSize: 12.5, marginTop: Spacing.m, fontWeight: "600" },
   loading: { color: C.gray, textAlign: "center", marginTop: Spacing.l, fontSize: 13 },
 });

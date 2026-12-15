@@ -78,10 +78,98 @@ export type ApiProduct = {
   endId: string;
 };
 
-export type TopCategory = { id: string; name: string; emoji: string; image: string; color: string; productCount?: number };
+export type TopCategory = { id: string; name: string; emoji: string; image: string; color: string; productCount?: number; mids?: { id: string; name: string }[] };
 export type MidCategory = { id: string; name: string; ends?: { id: string; name: string }[] };
-export type Brand = { id: string; name: string; slug: string; logo: string; color?: string };
-export type Slider = { id: string; heading: string; content: string; image: string; mobileImage: string; buttonText: string; buttonUrl: string; kicker: string; highlight: string; chips: string; textColor: string };
+export type Brand = { id: string; name: string; slug: string; logo: string; color?: string; _count?: { products: number } };
+export type Slider = {
+  id: string;
+  heading: string;
+  content: string;
+  image: string;
+  mobileImage: string;
+  buttonText: string;
+  buttonUrl: string;
+  kicker: string;
+  highlight: string;
+  chips: string;
+  textColor: string;
+  /* Homepage Editor slide styling — same fields the web HeroSlider consumes */
+  position?: string;
+  mobilePosition?: string;
+  headingScale?: string;
+  headingColors?: string;
+  padTop?: number;
+  padRight?: number;
+  padBottom?: number;
+  padLeft?: number;
+  buttonBg?: string;
+  buttonTextColor?: string;
+};
+
+/** Admin → Offers & Campaigns (hero slot) — auto banner above the homepage */
+export type OfferNode = {
+  id: string;
+  name: string;
+  headline: string;
+  subText: string;
+  ctaText: string;
+  ctaUrl: string;
+  bannerImage?: string;
+  contentPosition?: string;
+  discountType?: string;
+  discountValue?: number;
+  minOrder?: number;
+  bgColor: string;
+  textColor: string;
+  kickerColor?: string;
+  kickerSize?: number;
+  kickerSizeM?: number;
+  headlineColor?: string;
+  headlineSize?: number;
+  headlineSizeM?: number;
+  subColor?: string;
+  subSize?: number;
+  subSizeM?: number;
+  buttonBg?: string;
+  buttonTextColor?: string;
+  buttonSizeM?: number;
+  marqueeBg?: string;
+  marqueeTextColor?: string;
+  marqueeSize?: number;
+  marqueeSizeM?: number;
+  padTop?: number;
+  padRight?: number;
+  padBottom?: number;
+  padLeft?: number;
+  padTopM?: number;
+  padRightM?: number;
+  padBottomM?: number;
+  padLeftM?: number;
+};
+
+/** Admin → Coupons (show-on-home) — ticker under Deals of the Day */
+export type CouponNode = {
+  id: string;
+  code: string;
+  headline: string;
+  subText: string;
+  type: string;
+  value: number;
+  minOrder: number;
+  maxDiscount: number;
+  bgColor: string;
+  textColor: string;
+};
+
+/** Admin → Brand Ads (Sponsored Promotions strip) */
+export type AdNode = {
+  id: string;
+  title: string;
+  image: string;
+  link: string;
+  active: boolean;
+  brand?: { name: string; slug: string } | null;
+};
 export type SalesPerson = { id: string; name: string };
 export type Company = { name: string; count: number };
 
@@ -89,9 +177,12 @@ export type Catalog = {
   tops: TopCategory[];
   brands: Brand[];
   sliders: Slider[];
+  ads: AdNode[];
   settings: Record<string, string>;
   warehouses: Warehouse[];
   salespersons: SalesPerson[];
+  activeOffer: OfferNode | null;
+  homeCoupons: CouponNode[];
 };
 
 export type OrderItem = { id: string; name?: string; unitType?: string; qty?: number; unitPrice?: number; total?: number };
@@ -220,4 +311,6 @@ export const endpoints = {
   },
   placeOrder: (body: Record<string, unknown>) =>
     api.post<{ ok: boolean; orderId: string; invoiceNo: string; otp: string; bill: Bill }>("/api/orders", body),
+  /** admin-edited homepage texts (LiveText overrides + bundled defaults) */
+  siteContent: () => api.get<{ overrides: Record<string, string>; defaults: Record<string, string> }>("/api/site-content"),
 };
