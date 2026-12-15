@@ -1,0 +1,94 @@
+name: iOS app build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "mobile/ios/**"
+      - "mobile/package.json"
+      - "mobile/package-lock.json"
+      - "mobile/src/**"
+      - "mobile/App.tsx"
+      - ".github/workflows/ios-build.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install JS deps
+        working-directory: mobile
+        run: npm ci --no-audit --no-fund
+
+      - name: Install CocoaPods dependencies
+        working-directory: mobile/ios
+        run: pod install
+
+      - name: Build unsigned iOS app (device, arm64)
+        working-directory: mobile/ios
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace DMKCustomerApp.xcworkspace \
+            -scheme DMKCustomerApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CONFIGURATION_BUILD_DIR=build/Build/Products/Release-iphoneos \
+            build 2>&1 | tee build.log
+          EXIT=${PIPESTATUS[0]}
+          if [ $EXIT -ne 0 ]; then
+            echo "=== xcodebuild failed — last 120 log lines ==="
+            tail -120 build.log
+            exit $EXIT
+          fi
+
+      - name: Package IPA
+        run: |
+          APP=mobile/ios/build/Build/Products/Release-iphoneos/DMKCustomerApp.app
+          test -d "$APP" || { echo "app bundle missing"; exit 1; }
+          mkdir -p out Payload
+          cp -R "$APP" Payload/
+          zip -qry "$GITHUB_WORKSPACE/out/DMK-Mart-B2B-iOS.ipa" Payload
+          ls -lh out/
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DMK-Mart-B2B-iOS-build
+          path: out/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish to GitHub Release (direct download link)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view customer-app-ios-latest > /dev/null 2>&1; then
+            gh release upload customer-app-ios-latest out/DMK-Mart-B2B-iOS.ipa --clobber
+          else
+            gh release create customer-app-ios-latest out/DMK-Mart-B2B-iOS.ipa \
+              --title "DMK Mart B2B — iOS test build" \
+              --notes "iOS build of the DMK Mart B2B customer app. Apple does not allow one-tap installation like Android APKs — this unsigned IPA must be signed with an Apple ID using Sideloadly/AltStore (free, re-sign every 7 days) or installed via TestFlight with an Apple Developer account." \
+              --latest=false
+          fi
