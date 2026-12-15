@@ -195,7 +195,7 @@ export async function erpQuery(sql: string, params: unknown[] = []): Promise<Rec
 export async function fetchErpPage(
   table: string,
   columns: string[],
-  opts: { limit?: number; offset?: number; orderBy?: string; searchCol?: string; search?: string; extraWhere?: string; extraParams?: unknown[] } = {}
+  opts: { limit?: number; offset?: number; orderBy?: string; /** secondary sort key — makes OFFSET windows stable when the sort column repeats (duplicate SKUs) */ orderByTiebreak?: string; searchCol?: string; search?: string; extraWhere?: string; extraParams?: unknown[] } = {}
 ): Promise<Record<string, unknown>[]> {
   const t = assertIdentifier(table);
   const cols = columns.length ? columns.map(assertIdentifier) : ["*"];
@@ -216,7 +216,13 @@ export async function fetchErpPage(
   if (opts.extraWhere) wheres.push(opts.extraWhere);
   if (wheres.length) sql += ` WHERE ${wheres.join(" AND ")}`;
   if (opts.extraParams?.length) params.push(...opts.extraParams);
-  if (opts.orderBy) sql += ` ORDER BY \`${assertIdentifier(opts.orderBy)}\``;
+  if (opts.orderBy) {
+    sql += ` ORDER BY \`${assertIdentifier(opts.orderBy)}\``;
+    // tiebreaker: rows sharing the sort value (the ERP has 394 SKUs keyed under
+    // several firm books) must come back in ONE deterministic order — without it
+    // LIMIT/OFFSET windows drift run to run and rows get skipped or re-read
+    if (opts.orderByTiebreak) sql += `, \`${assertIdentifier(opts.orderByTiebreak)}\``;
+  }
   sql += ` LIMIT ${limit} OFFSET ${offset}`;
   const [rows] = await p.query<mysql.RowDataPacket[]>(sql, params);
   return rows as unknown as Record<string, unknown>[];

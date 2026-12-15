@@ -37,7 +37,7 @@ import { db } from "@/lib/db";
 import { getSetting, setSetting, logSyncEvent } from "@/lib/settings";
 import { applyAutoDispatchBySkus } from "@/lib/stock-rules";
 import { assertIdentifier, assertReadOnly, describeErpTable, erpPool, erpQuery, fetchErpPage } from "@/lib/erp-mysql";
-import { isExcludedProduct, isExcludedSku } from "@/lib/erp-sync-exclusions";
+import { isExcludedSku, isExcludedCompany } from "@/lib/erp-sync-exclusions";
 
 // ───────── mapping types + storage ─────────
 
@@ -408,6 +408,7 @@ export type NormalizedRow = {
   mrp: number; rate: number; deliveryRate: number; tier1: number; tier2: number; tier3: number; tier4: number; tier5: number;
   stock: number; weightGrams: number; barcode: string; image: string; active: boolean;
   topCat: string; midCat: string; endCat: string; // cleaned ERP category names (may be empty)
+  updatedAtMs: number; // source row's last edit — picks the winner among duplicate-SKU rows
   extras: Record<string, unknown>; // ticked columns verbatim
 };
 
@@ -428,6 +429,8 @@ export function normalizeProductRow(raw: Record<string, unknown>, m: ProductMapp
   const sku = str(val(raw, m.skuCol));
   const name = str(val(raw, m.nameCol));
   if (!sku || !name) return null;
+  const upRaw = val(raw, "updatedAt");
+  const updatedAtMs = upRaw instanceof Date ? upRaw.getTime() : upRaw ? Date.parse(String(upRaw)) || 0 : 0;
   const mrp = num(val(raw, m.mrpCol));
   const rate = num(val(raw, m.rateCol));
   const tierN = (col?: string) => (col ? num(val(raw, col)) : 0);
@@ -470,8 +473,37 @@ export function normalizeProductRow(raw: Record<string, unknown>, m: ProductMapp
     topCat: cleanCatName(str(val(raw, m.topCatCol))),
     midCat: cleanCatName(str(val(raw, m.midCatCol))),
     endCat: cleanCatName(str(val(raw, m.endCatCol))),
+    updatedAtMs,
     extras,
   };
+}
+
+/** Deterministic winner among duplicate-SKU source rows (the same physical line
+ *  keyed under several firm books): a row that actually carries a selling price
+ *  always beats a zero stub, then the most recently edited row, then the newest
+ *  id. The engine previously let "whichever duplicate row landed last" win —
+ *  and with unstable page windows that flipped run to run, so the owner's edits
+ *  showed one day and reverted the next (the "new data never reflects" bug). */
+function rowWins(a: NormalizedRow, b: NormalizedRow): boolean {
+  const pa = a.rate > 0 ? 1 : 0;
+  const pb = b.rate > 0 ? 1 : 0;
+  if (pa !== pb) return pa > pb;
+  if (a.updatedAtMs !== b.updatedAtMs) return a.updatedAtMs > b.updatedAtMs;
+  return String(a.erpId) > String(b.erpId);
+}
+
+/** DESCRIBE-backed column probe (cached per process — one cheap probe per
+ *  serverless instance, not per page). false on DESCRIBE hiccups: the caller
+ *  then behaves exactly like before this check existed. */
+const erpColCache = new Map<string, Set<string>>();
+async function erpTableHasCol(table: string, col: string): Promise<boolean> {
+  let cols = erpColCache.get(table);
+  if (!cols) {
+    try { cols = new Set((await describeErpTable(table)).map((c) => c.field)); }
+    catch { return false; }
+    erpColCache.set(table, cols);
+  }
+  return cols.has(col);
 }
 
 // ───────── company → Brand (brand MEANS the ERP company) ─────────
@@ -650,9 +682,16 @@ export async function syncProductsPage(pageSize = 300, offsetOverride?: number, 
   const imageBase = (await getSetting("erp_image_base_url", "")).trim().replace(/\/+$/, "");
   const cursorRaw = await getSetting("erp_sync_cursor_products", "0");
   const offset = offsetOverride ?? Number(cursorRaw || 0);
+  // id + updatedAt come along when the source table has them: id anchors the
+  // stable read order AND the real per-row erpId; updatedAt picks the winner
+  // among duplicate-SKU rows ("which firm book's line is current")
+  const [hasIdCol, hasUpdatedAtCol] = await Promise.all([
+    erpTableHasCol(m.table, "id"), erpTableHasCol(m.table, "updatedAt"),
+  ]);
   const allCols = [...new Set([m.skuCol, m.nameCol, m.companyCol, m.mrpCol, m.rateCol, m.costCol, m.deliveryRateCol,
     m.stockCol, m.imageCol, m.activeCol, m.unitCol, m.packQtyCol, m.hsnCol, m.gstCol, m.barcodeCol, m.weightCol,
     m.piecesPerBoxCol, m.tier1Col, m.tier2Col, m.tier3Col, m.tier4Col, m.tier5Col, m.topCatCol, m.midCatCol, m.endCatCol,
+    ...(hasIdCol ? ["id"] : []), ...(hasUpdatedAtCol ? ["updatedAt"] : []),
     ...(m.columns || [])].filter(Boolean) as string[])];
   // godown scope: when the admin picked specific warehouses, pull the WHOLE
   // catalog of those godowns' firms — every product, stocked or not (the owner
@@ -706,24 +745,52 @@ export async function syncProductsPage(pageSize = 300, offsetOverride?: number, 
       scope = await selectedGodownWhere(smForScope.warehouseCodeCol, { viaStockTable: { table: smForScope.table, skuCol: smForScope.skuCol } });
     }
   }
-  const rows = await fetchErpPage(m.table, allCols, {
-    limit: pageSize, offset, orderBy: m.skuCol,
+  // fetch a little more than one page so the chunk can END ON A SKU BOUNDARY:
+  // duplicate-SKU source rows are adjacent in the (sku, id) order and must be
+  // reduced to ONE winner inside the same chunk — never split across chunks,
+  // where a zero-stub row from the next chunk could land after this chunk's
+  // priced row and overwrite it (the "prices show zero / revert" bug).
+  const fetchLimit = Math.min(pageSize + 25, 1000);
+  const rawRows = await fetchErpPage(m.table, allCols, {
+    limit: fetchLimit, offset, orderBy: m.skuCol, orderByTiebreak: hasIdCol ? "id" : undefined,
     ...(scope ? { extraWhere: scope.whereSql, extraParams: scope.params } : {}),
   });
+  let rows = rawRows;
+  if (rawRows.length > pageSize) {
+    // cut at the last SKU boundary at/below the requested page size — the cut
+    // group's remaining rows belong to the NEXT chunk (cursor advances by cut)
+    let boundary = -1;
+    for (let i = 0; i + 1 < rawRows.length && i < pageSize; i++) {
+      if (str(val(rawRows[i], m.skuCol)) !== str(val(rawRows[i + 1], m.skuCol))) boundary = i;
+    }
+    if (boundary >= 0) rows = rawRows.slice(0, boundary + 1);
+  }
 
-  const result: SyncPageResult = { seen: rows.length, created: 0, updated: 0, skipped: 0, offset, done: rows.length < pageSize, errors: [] };
+  const result: SyncPageResult = { seen: rows.length, created: 0, updated: 0, skipped: 0, offset, done: rawRows.length < fetchLimit, errors: [] };
   // "Update information" mode: refresh data for what the panel already lists —
   // brand-new SKUs are counted and left for "Update Products"/"Sync now" to add.
   const updateOnly = !!opts?.updateOnly;
 
-  // normalize in memory — no DB access per row. GST-firm lines (owner rule:
-  // only the non-GST Kolhar/Pune firms feed the site) are skipped BEFORE any
-  // write — never created, never updated, never mirrored.
-  const items: NormalizedRow[] = [];
+  // normalize in memory — no DB access per row. Duplicate-SKU source rows (the
+  // same physical line keyed under several firm books) collapse to ONE winner
+  // per SKU — priced-first, then most-recent edit, then newest id. GST-firm
+  // SKU lines are dropped here; GST-firm COMPANY labels stop being ingested at
+  // the create step below, while rows the site already lists still get their
+  // values refreshed (an admin-kept product must never go stale).
+  const normalized: NormalizedRow[] = [];
   for (const raw of rows) {
     const it = normalizeProductRow(raw, m, imageBase);
     if (!it) { result.skipped++; continue; }
-    if (isExcludedProduct(it.sku, it.company)) { result.skipped++; continue; }
+    normalized.push(it);
+  }
+  const winnerBySku = new Map<string, NormalizedRow>();
+  for (const it of normalized) {
+    const cur = winnerBySku.get(it.sku);
+    if (!cur || rowWins(it, cur)) winnerBySku.set(it.sku, it);
+  }
+  const items: NormalizedRow[] = [];
+  for (const it of winnerBySku.values()) {
+    if (isExcludedSku(it.sku)) { result.skipped++; continue; } // GST-firm SKU lines: never touched
     items.push(it);
   }
   if (!items.length) {
@@ -750,6 +817,7 @@ export async function syncProductsPage(pageSize = 300, offsetOverride?: number, 
     brandIdFor.set(c, hit ? hit.id : null);
   }
   for (const c of companies.filter((x) => !brandIdFor.get(x))) {
+    if (isExcludedCompany(c)) continue; // GST-firm labels: never mint new brands (existing ones still resolve)
     let slug = slugify(c);
     let n = 0;
     while (brandSlugTaken.has(slug + (n ? `-${n}` : ""))) n++;
@@ -796,8 +864,10 @@ export async function syncProductsPage(pageSize = 300, offsetOverride?: number, 
     const brandId = brandIdFor.get(company) ?? null;
     const chain = catTree?.chainFor(item) ?? null; // null = ERP has no category for this row → leave its current one
     if (!existingBySku.has(item.sku)) {
-      if (updateOnly) {
-        // new SKU — data refresh never grows the catalog silently
+      if (updateOnly || isExcludedCompany(company)) {
+        // brand-new SKU — the data refresh never grows the catalog silently, and
+        // GST-firm-labelled lines are never ingested at all (owner rule, 27 Nov
+        // 2026): both are counted, "Update Products"/"Sync now" adds the rest.
         result.newSkipped = (result.newSkipped ?? 0) + 1;
         continue;
       }
@@ -879,6 +949,7 @@ export async function syncProductsPage(pageSize = 300, offsetOverride?: number, 
   const mCreates: Record<string, unknown>[] = [];
   const mUpdates: { id: string; data: Record<string, unknown> }[] = [];
   for (const item of items) {
+    if (isExcludedCompany(item.company)) continue; // GST-firm-labelled lines: no mirror rows, ever
     const row: Record<string, unknown> = {
       sku: item.sku, name: item.name, isActive: item.active,
       mrp: m.mrpCol ? item.mrp : null,
