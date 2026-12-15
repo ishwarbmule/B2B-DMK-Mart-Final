@@ -143,9 +143,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setAuth(token, "");
     setCustomer(cust);
     try {
+      // /me is the source of truth for the session customer — it carries the
+      // admin's per-customer rate-visibility flags (pickupHidden/deliveryHidden)
+      // that the login response omits, plus the warehouse list.
       const me = await endpoints.me();
+      setCustomer(me.customer);
       setWarehouses(me.warehouses ?? []);
-    } catch { /* ignore */ }
+    } catch { /* keep the login-response customer */ }
   };
 
   const refreshMe = async () => {

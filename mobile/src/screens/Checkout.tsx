@@ -10,7 +10,13 @@ import type { Fulfillment } from "../lib/pricing";
 
 export function CheckoutScreen({ route, navigation }: { route: { params: { fulfillment?: Fulfillment } }; navigation: { replace: (s: string, p?: unknown) => void; navigate: (s: string, p?: unknown) => void } }) {
   const { cart, customer, catalog, clearCart } = useApp();
-  const [fulfillment, setFulfillment] = useState<Fulfillment>(route.params?.fulfillment ?? "DELIVERY");
+  // HIDDEN RATE MODES — a rate the admin switched off for this buyer (customer-wide
+  // rule) never offers its fulfilment mode here; the orders API refuses those too.
+  const pickupOff = !!customer?.pickupHidden;
+  const deliveryOff = !!customer?.deliveryHidden;
+  const [fulfillment, setFulfillment] = useState<Fulfillment>(
+    route.params?.fulfillment ?? (deliveryOff && !pickupOff ? "PICKUP" : "DELIVERY"),
+  );
   const [address, setAddress] = useState(customer?.address ?? "");
   const [city, setCity] = useState(customer?.city ?? "");
   const [pincode, setPincode] = useState(customer?.pincode ?? "");
@@ -71,11 +77,17 @@ export function CheckoutScreen({ route, navigation }: { route: { params: { fulfi
 
   return (
     <ScrollView style={{ flex: 1, backgroundColor: C.bg }} contentContainerStyle={{ padding: Spacing.l, paddingBottom: Spacing.xl * 2 }} keyboardShouldPersistTaps="handled">
-      {/* fulfillment */}
+      {/* fulfillment — only the modes this buyer can actually see */}
       <Text style={st.h2}>How do you want the order?</Text>
       <View style={{ flexDirection: "row", gap: Spacing.s, marginTop: Spacing.s }}>
-        {(["DELIVERY", "PICKUP"] as Fulfillment[]).map((f) => (
-          <Text key={f} onPress={() => setFulfillment(f)} style={[st.pickBtn, f === fulfillment ? st.pickOn : null]}>
+        {(["DELIVERY", "PICKUP"] as Fulfillment[])
+          .filter((f) => (f === "DELIVERY" ? !deliveryOff : !pickupOff))
+          .map((f) => (
+          <Text
+            key={f}
+            onPress={() => setFulfillment(f)}
+            style={[st.pickBtn, f === fulfillment ? st.pickOn : null]}
+          >
             {f === "DELIVERY" ? "Home delivery" : "Pickup from godown"}
           </Text>
         ))}

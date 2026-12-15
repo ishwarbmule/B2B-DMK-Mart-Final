@@ -298,6 +298,9 @@ export const api = {
 export const endpoints = {
   login: (identifier: string, password: string) =>
     api.post<{ ok: boolean; token: string; customer: Customer }>("/api/auth/login", { identifier, password }),
+  register: (body: Record<string, unknown>) =>
+    api.post<{ ok: boolean; message: string }>("/api/auth/register", body),
+  geocode: (q: string) => api.get<{ results: { label: string; lat: number; lng: number }[] }>(`/api/geocode?q=${encodeURIComponent(q)}`),
   me: () => api.get<MeResponse>("/api/auth/me"),
   catalog: () => api.get<Catalog>("/api/catalog"),
   companies: () => api.get<{ companies: Company[] }>("/api/companies"),

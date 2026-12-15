@@ -72,10 +72,16 @@ export function pickupUnitPrice(p: TieredProduct, tier: string, unitType: string
 }
 
 /** DELIVERY rate — the product's FIXED delivery-rate column, WHOLE RUPEES.
- *  The tier argument is deliberately ignored: delivery pricing never changes
- *  when a customer's tier changes (owner rule). */
-export function deliveryUnitPrice(p: TieredProduct, _tier: string, unitType: string): number {
-  const rate = (p.deliveryRate ?? 0) > 0 ? Math.round(p.deliveryRate as number) : Math.round(p.dealerPrice || 0);
+ *  The tier argument only matters in the FINAL data fallback (same as the
+ *  website engine): the admin set neither a delivery rate nor a dealerPrice,
+ *  so the buyer's own tier column is the last resort — an unpriced product
+ *  never bills/shows ₹0. */
+export function deliveryUnitPrice(p: TieredProduct, tier: string, unitType: string): number {
+  const rate = (p.deliveryRate ?? 0) > 0
+    ? Math.round(p.deliveryRate as number)
+    : (p.dealerPrice ?? 0) > 0
+      ? Math.round(p.dealerPrice as number)
+      : piecePriceOf(p, tier);
   if (unitType === "SINGLE") return rate;
   if (unitType === "PACK") return rate * Math.max(1, p.packQty || 1);
   return rate * piecesForUnit("BULK", p.packQty, p.piecesPerBox);

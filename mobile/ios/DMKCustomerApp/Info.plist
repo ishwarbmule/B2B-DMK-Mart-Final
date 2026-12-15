@@ -35,7 +35,7 @@
                 <true/>
         </dict>
         <key>NSLocationWhenInUseUsageDescription</key>
-        <string></string>
+        <string>DMK Mart uses your location once, at signup, to pin your shop on the delivery map.</string>
         <key>RCTNewArchEnabled</key>
         <true/>
         <key>UIApplicationSceneManifest</key>

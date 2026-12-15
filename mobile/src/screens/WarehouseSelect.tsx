@@ -1,11 +1,16 @@
-/** Warehouse (godown) chooser — shown after login; the chosen godown decides
- *  which products and which warehouse prices the buyer sees. */
+/** Warehouse (godown) chooser — shown after login AND opened by the Home
+ *  screen's warehouse chip. The chosen godown decides which products and
+ *  which warehouse prices the buyer sees. After a pick from inside the app
+ *  (stack version) the buyer lands straight on the HOMEPAGE — tapping the
+ *  warehouse always ends on the home screen. */
 import React, { useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useApp } from "../store/app";
 import { C, ErrorNote, Spacing } from "../components/ui";
 
-export function WarehouseSelectScreen() {
+type Nav = { navigate: (s: string, p?: unknown) => void; popToTop: () => void };
+
+export function WarehouseSelectScreen({ navigation }: { navigation?: Nav } = {}) {
   const { warehouses, chooseWarehouse } = useApp();
   const [busyId, setBusyId] = useState("");
   const [err, setErr] = useState("");
@@ -17,6 +22,16 @@ export function WarehouseSelectScreen() {
     setBusyId(id);
     try {
       await chooseWarehouse(w);
+      // Opened from inside the app (the Home chip) → land on the HOMEPAGE.
+      // The boot-time picker needs no navigation — the root tree switches to
+      // the main tabs on its own once the godown is set.
+      if (navigation) {
+        try {
+          navigation.navigate("Main", { screen: "Home" });
+        } catch {
+          navigation.popToTop();
+        }
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Could not select warehouse");
     } finally {

@@ -4,7 +4,7 @@
  *  "Total Amount" (owner rule: no breakdown, delivery charges are never shown
  *  or added here; the final estimate is generated per pickup/delivery
  *  selection at checkout). */
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { formatINR, piecesForUnit, unitPriceForLine } from "../lib/pricing";
 import { useApp, cartCount } from "../store/app";
@@ -12,7 +12,7 @@ import { Btn, C, Spacing } from "../components/ui";
 import { QtyInput } from "../components/QtyInput";
 import type { Fulfillment } from "../lib/pricing";
 
-export function CartScreen({ navigation }: { navigation: { navigate: (s: string, p?: unknown) => void } }) {
+export function CartScreen({ route, navigation }: { route?: { params?: { fulfillment?: string } }; navigation: { navigate: (s: string, p?: unknown) => void } }) {
   const { cart, setLineQty, customer } = useApp();
   const tier = customer?.tier || "tier2";
   const pickupOff = !!customer?.pickupHidden;
@@ -21,6 +21,13 @@ export function CartScreen({ navigation }: { navigation: { navigate: (s: string,
   const [fulfillment, setFulfillment] = useState<Fulfillment>(
     deliveryOff && !pickupOff ? "PICKUP" : "DELIVERY",
   );
+  // the product page's PICKUP / DELIVERY card choice rides in here — the cart
+  // opens with exactly the mode the buyer selected (website parity)
+  const routeFulfillment = route?.params?.fulfillment;
+  useEffect(() => {
+    if (routeFulfillment === "PICKUP" && !pickupOff) setFulfillment("PICKUP");
+    else if (routeFulfillment === "DELIVERY" && !deliveryOff) setFulfillment("DELIVERY");
+  }, [routeFulfillment, pickupOff, deliveryOff]);
 
   // owner rule — the cart shows ONE amount: items only, no delivery charge,
   // no breakdown (the checkout estimate is authoritative)

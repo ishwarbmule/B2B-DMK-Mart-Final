@@ -38,8 +38,11 @@ export function ProductCard({ p, onOpen }: { p: ApiProduct; onOpen: () => void }
   const dealActive = p.isDeal && (p.dealPrice ?? 0) > 0;
   const priceShown = dealActive ? (p.dealPrice ?? piece) : piece;
   const delRate = deliveryUnitPrice(p, tier, "SINGLE");
-  const pickupOff = !!p.pickupHidden;
-  const deliveryOff = !!p.deliveryHidden;
+  // HIDDEN RATE MODES — the admin switched a rate off for THIS buyer (customer-wide
+  // rule rides in the session like the website's sessionCustomer, and the same flag
+  // rides on every product row the server personalises). Either source hides it.
+  const pickupOff = !!p.pickupHidden || !!customer?.pickupHidden;
+  const deliveryOff = !!p.deliveryHidden || !!customer?.deliveryHidden;
   const bothHidden = pickupOff && deliveryOff;
   // headline = the FIXED delivery rate (owner rule) — a delivery-hidden buyer
   // sees their pickup price up top; both hidden → no number at all
