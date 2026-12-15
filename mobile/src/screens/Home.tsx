@@ -72,9 +72,9 @@ export function HomeScreen({ navigation }: { navigation: { navigate: (s: string,
           </Text>
           <Text style={{ fontSize: 18, fontWeight: "900", color: C.ink }}>{customer?.name ?? ""}</Text>
         </View>
-        <View style={st.whChip}>
-          <Text style={st.whChipText}>{warehouse?.name ?? "godown"}</Text>
-        </View>
+        <Pressable style={st.whChip} onPress={() => navigation.navigate("WarehouseSelect")}>
+          <Text style={st.whChipText}>{warehouse?.name ?? "godown"} ›</Text>
+        </Pressable>
       </View>
 
       {/* search */}

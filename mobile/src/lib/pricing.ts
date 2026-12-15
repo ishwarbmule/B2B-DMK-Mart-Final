@@ -27,6 +27,12 @@ export type Fulfillment = "PICKUP" | "DELIVERY";
 
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/** % OFF badge on cards — mirrors the web discountPct (mrp vs headline price) */
+export function discountPct(mrp?: number, price?: number): number {
+  if (!mrp || !price || price <= 0 || mrp <= price) return 0;
+  return Math.round(((mrp - price) / mrp) * 100);
+}
+
 export const formatINR = (n: number) => {
   const v = Number.isFinite(n) ? Math.round(n * 100) / 100 : 0;
   return "₹" + v.toLocaleString("en-IN", { maximumFractionDigits: 2 });

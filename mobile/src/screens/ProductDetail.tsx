@@ -3,9 +3,10 @@
 import React, { useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ApiProduct } from "../lib/api";
-import { DELIVERY_FEE, deliveryUnitPrice, formatINR, pickupUnitPrice, piecesForUnit } from "../lib/pricing";
+import { deliveryUnitPrice, formatINR, pickupUnitPrice, piecesForUnit } from "../lib/pricing";
 import { useApp } from "../store/app";
 import { Btn, C, Chip, Spacing } from "../components/ui";
+import { QtyInput } from "../components/QtyInput";
 
 export function ProductDetailScreen({ route, navigation }: { route: { params: { product: ApiProduct } }; navigation: { goBack: () => void; navigate: (s: string, p?: unknown) => void } }) {
   const p = route.params.product;
@@ -63,7 +64,7 @@ export function ProductDetailScreen({ route, navigation }: { route: { params: { 
         {mrp > deliveryPiece && (
           <Text style={st.mrpLine}>MRP {formatINR(mrp)} — you save with your tier price</Text>
         )}
-        <Text style={st.tierNote}>Flat delivery charge {formatINR(DELIVERY_FEE)} per order. Pickup from the godown is free.</Text>
+        <Text style={st.tierNote}>Rates shown are for the selected godown. No payment needed now — estimate comes with the order.</Text>
       </View>
 
       {/* piece stepper */}
@@ -74,7 +75,7 @@ export function ProductDetailScreen({ route, navigation }: { route: { params: { 
         </View>
         <View style={st.stepper}>
           <Text style={st.stepBtn} onPress={() => setQtyPiece(Math.max(1, qtyPiece - 1))}>−</Text>
-          <Text style={st.stepVal}>{qtyPiece}</Text>
+          <QtyInput value={qtyPiece} onCommit={setQtyPiece} width={34} fontSize={15} />
           <Text style={st.stepBtn} onPress={() => setQtyPiece(qtyPiece + 1)}>+</Text>
         </View>
         <View style={{ width: 108 }}>
@@ -93,7 +94,7 @@ export function ProductDetailScreen({ route, navigation }: { route: { params: { 
           </View>
           <View style={st.stepper}>
             <Text style={st.stepBtn} onPress={() => setQtyPack(Math.max(1, qtyPack - 1))}>−</Text>
-            <Text style={st.stepVal}>{qtyPack}</Text>
+            <QtyInput value={qtyPack} onCommit={setQtyPack} width={34} fontSize={15} />
             <Text style={st.stepBtn} onPress={() => setQtyPack(qtyPack + 1)}>+</Text>
           </View>
           <View style={{ width: 108 }}>

@@ -1,9 +1,9 @@
 /** Warehouse (godown) chooser — shown after login; the chosen godown decides
  *  which products and which warehouse prices the buyer sees. */
 import React, { useState } from "react";
-import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useApp } from "../store/app";
-import { Btn, C, ErrorNote, Spacing } from "../components/ui";
+import { C, ErrorNote, Spacing } from "../components/ui";
 
 export function WarehouseSelectScreen() {
   const { warehouses, chooseWarehouse } = useApp();
@@ -32,23 +32,20 @@ export function WarehouseSelectScreen() {
       <ErrorNote msg={err} />
       <View style={{ marginTop: Spacing.l, gap: Spacing.m }}>
         {warehouses.map((w) => (
-          <View key={w.id} style={st.card}>
+          <Pressable
+            key={w.id}
+            style={({ pressed }) => [st.card, pressed && { opacity: 0.9 }]}
+            onPress={() => pick(w.id)}
+            disabled={!!busyId}
+          >
             {w.image ? <Image source={{ uri: w.image }} style={st.img} /> : <View style={[st.img, st.imgPh]} />}
             <View style={{ flex: 1, paddingLeft: Spacing.m }}>
               <Text style={st.name}>{w.name}</Text>
               {w.city ? <Text style={st.city}>{w.city}</Text> : null}
               {w.address ? <Text style={st.addr} numberOfLines={2}>{w.address}</Text> : null}
-              <View style={{ marginTop: Spacing.s }}>
-                <Btn
-                  label={busyId === w.id ? "Selecting…" : "Select"}
-                  onPress={() => pick(w.id)}
-                  disabled={!!busyId}
-                  small
-                  kind="dark"
-                />
-              </View>
+              <Text style={st.tapHint}>{busyId === w.id ? "Selecting…" : "Tap to select this godown"}</Text>
             </View>
-          </View>
+          </Pressable>
         ))}
         {warehouses.length === 0 && !err && <Text style={st.body}>Loading godowns…</Text>}
       </View>
@@ -62,6 +59,7 @@ const st = StyleSheet.create({
   h1: { fontSize: 24, fontWeight: "900", color: C.ink, marginTop: 4 },
   body: { fontSize: 13.5, color: C.gray, marginTop: 6, lineHeight: 19 },
   card: { flexDirection: "row", backgroundColor: C.white, borderRadius: 16, padding: Spacing.m, borderWidth: 1, borderColor: C.lightGray },
+  tapHint: { color: C.amber, fontWeight: "800", fontSize: 11.5, marginTop: Spacing.s },
   img: { width: 92, height: 92, borderRadius: 12, backgroundColor: "#F3F4F6" },
   imgPh: {},
   name: { fontSize: 16, fontWeight: "900", color: C.ink },

@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { endpoints, type ApiOrder } from "../lib/api";
-import { DELIVERY_FEE, formatINR, unitPriceForLine } from "../lib/pricing";
+import { formatINR, unitPriceForLine } from "../lib/pricing";
 import { useApp } from "../store/app";
 import { Btn, C, ErrorNote, Spacing, styles as ui } from "../components/ui";
 import type { Fulfillment } from "../lib/pricing";
@@ -23,8 +23,9 @@ export function CheckoutScreen({ route, navigation }: { route: { params: { fulfi
   const [err, setErr] = useState("");
 
   const tier = customer?.tier || "tier2";
-  const itemTotal = cart.reduce((s, l) => s + unitPriceForLine(l.product, tier, l.unitType, fulfillment) * l.qty, 0);
-  const deliveryFee = fulfillment === "PICKUP" ? 0 : DELIVERY_FEE;
+  // owner rule — ONE amount, no delivery-charge breakdown (final estimate is
+  // computed at order time with quantity discounts + the coupon)
+  const totalAmount = cart.reduce((s, l) => s + unitPriceForLine(l.product, tier, l.unitType, fulfillment) * l.qty, 0);
 
   const place = async () => {
     setErr("");
@@ -132,17 +133,15 @@ export function CheckoutScreen({ route, navigation }: { route: { params: { fulfi
       <Text style={[st.label, { marginTop: Spacing.m }]}>Note for DMK Mart (optional)</Text>
       <TextInput value={note} onChangeText={setNote} multiline placeholderTextColor="#9CA3AF" placeholder="Anything we should know?" style={[ui.input, { minHeight: 56 }]} />
 
-      {/* summary */}
+      {/* summary — Total Amount only (owner rule, mirrors the website cart) */}
       <View style={st.sumCard}>
-        <View style={st.sumRow}><Text style={st.sumLabel}>Items</Text><Text style={st.sumVal}>{formatINR(itemTotal)}</Text></View>
-        <View style={st.sumRow}><Text style={st.sumLabel}>Delivery charge</Text><Text style={st.sumVal}>{deliveryFee === 0 ? "FREE" : formatINR(deliveryFee)}</Text></View>
-        <View style={[st.sumRow, { borderBottomWidth: 0 }]}><Text style={st.sumTotal}>Estimated total</Text><Text style={st.sumTotalVal}>{formatINR(itemTotal + deliveryFee)}</Text></View>
+        <View style={[st.sumRow, { borderBottomWidth: 0 }]}><Text style={st.sumTotal}>Total Amount</Text><Text style={st.sumTotalVal}>{formatINR(totalAmount)}</Text></View>
         <Text style={st.hint}>Quantity discounts and the coupon (if any) are applied on the server — the confirmation screen shows the final bill.</Text>
       </View>
 
       <ErrorNote msg={err} />
       <View style={{ marginTop: Spacing.l }}>
-        <Btn label={`Place order · ${formatINR(itemTotal + deliveryFee)}`} onPress={place} loading={busy} />
+        <Btn label={`Place order · ${formatINR(totalAmount)}`} onPress={place} loading={busy} />
       </View>
     </ScrollView>
   );

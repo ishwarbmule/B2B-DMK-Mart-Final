@@ -45,7 +45,7 @@ export function LoginScreen() {
           <View style={st.logoBox}>
             <Image source={require("../../assets/icon.png")} style={st.logo} />
           </View>
-          <Text style={st.title}>DMK Mart</Text>
+          <Text style={st.title}>DMK Mart B2B</Text>
           <Text style={st.sub}>Wholesale partner app — same account as the website</Text>
         </View>
 

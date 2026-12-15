@@ -22,6 +22,10 @@ export type Customer = {
   orders: number;
   totalSpent: number;
   mustChangePassword: boolean;
+  /** customer-wide rate visibility — the admin can switch a whole rate off for
+   *  this buyer ("no pickup pricing showing" / "no delivery pricing showing") */
+  pickupHidden?: boolean;
+  deliveryHidden?: boolean;
 };
 
 export type Warehouse = {
@@ -65,6 +69,9 @@ export type ApiProduct = {
   rating: number;
   reviewCount: number;
   company: string;
+  /** per-product rate visibility after the server applied this buyer's rules */
+  pickupHidden?: boolean;
+  deliveryHidden?: boolean;
   brand: { name: string; slug: string; logo: string } | null;
   topId: string;
   midId: string;
@@ -76,6 +83,7 @@ export type MidCategory = { id: string; name: string; ends?: { id: string; name:
 export type Brand = { id: string; name: string; slug: string; logo: string; color?: string };
 export type Slider = { id: string; heading: string; content: string; image: string; mobileImage: string; buttonText: string; buttonUrl: string; kicker: string; highlight: string; chips: string; textColor: string };
 export type SalesPerson = { id: string; name: string };
+export type Company = { name: string; count: number };
 
 export type Catalog = {
   tops: TopCategory[];
@@ -201,6 +209,7 @@ export const endpoints = {
     api.post<{ ok: boolean; token: string; customer: Customer }>("/api/auth/login", { identifier, password }),
   me: () => api.get<MeResponse>("/api/auth/me"),
   catalog: () => api.get<Catalog>("/api/catalog"),
+  companies: () => api.get<{ companies: Company[] }>("/api/companies"),
   selectWarehouse: (warehouseId: string) => api.post<{ ok: boolean; warehouse: Warehouse }>("/api/auth/select-warehouse", { warehouseId }),
   changePassword: (currentPassword: string, newPassword: string) =>
     api.post<{ ok: boolean }>("/api/auth/change-password", { currentPassword, newPassword }),

@@ -62,6 +62,8 @@ export function AccountScreen({ navigation }: { navigation: { navigate: (s: stri
       <ErrorNote msg={err} />
 
       <View style={{ marginTop: Spacing.l, gap: Spacing.s }}>
+        <Btn label="My orders" onPress={() => navigation.navigate("Orders")} kind="outline" />
+        <Btn label="Change godown" onPress={() => navigation.navigate("WarehouseSelect")} kind="outline" />
         <Btn label="Change password" onPress={changePw} kind="outline" />
         <Btn label="Logout" onPress={doLogout} kind="ghost" loading={busy} />
       </View>
