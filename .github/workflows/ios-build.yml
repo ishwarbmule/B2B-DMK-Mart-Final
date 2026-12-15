@@ -54,7 +54,6 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            CONFIGURATION_BUILD_DIR=build/Build/Products/Release-iphoneos \
             build 2>&1 | tee build.log
           EXIT=${PIPESTATUS[0]}
           if [ $EXIT -ne 0 ]; then
