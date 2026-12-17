@@ -105,3 +105,13 @@ scripts/neon-pull.json
 scripts/prod-products-dump.json
 # local git backups
 .git-backup/
+
+# ERP probe/sync scripts + customer master data — raw credentials & PII, local only
+scripts/erp-mysql-e2e.ts
+scripts/erp-probe.js
+scripts/generate-production-reset-sql.ts
+scripts/go-live-sync.ts
+scripts/probe-erp-2026-11-07.ts
+scripts/probe-erp.ts
+scripts/save-erp-creds.js
+scripts/customer-master-rows.json
