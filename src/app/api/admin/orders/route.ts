@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAdmin, jsonError } from "@/lib/admin-auth";
 import { requireStaff, staffIdentity } from "@/lib/staff-auth";
-import { smsTemplates } from "@/lib/sms";
-import { notifyCustomer } from "@/lib/whatsapp";
+import { notifyWithBaileys } from "@/lib/whatsapp";
+import { getOrderStatusMessage } from "@/lib/whatsapp-templates";
 
 export const dynamic = "force-dynamic";
 
@@ -116,12 +116,17 @@ export async function PATCH(req: NextRequest) {
         const phone = cust?.phone || row.phone;
         if (phone) {
           const support = (await db.setting.findUnique({ where: { key: "support_phone" } }))?.value || "";
-          notifyCustomer(phone, smsTemplates.orderStatus(row.invoiceNo, status, support), {
-            templateKey: "wa_status_template",
-            params: [row.invoiceNo, status, support || "-"],
-          }).catch(() => {});
+          // Anti-ban varied status update — free QR device first → gateway → SMS → demo.
+          void notifyWithBaileys(phone, getOrderStatusMessage({
+            customerName: row.customerName,
+            orderId: row.invoiceNo,
+            status,
+            trackingNote: support ? `Any query? Call ${support}.` : "",
+          }), { templateKey: "wa_status_template", params: [row.invoiceNo, status, support || "-"] });
         }
-      } catch { /* notification must never block the admin update */ }
+      } catch (e) {
+        console.warn("[orders] status WhatsApp skipped:", e instanceof Error ? e.message : e);
+      }
     }
 
     return NextResponse.json({ row });

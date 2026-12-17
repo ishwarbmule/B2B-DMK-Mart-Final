@@ -1,0 +1,34 @@
+/** POST /api/admin/whatsapp/send — send one free-form WhatsApp text through the linked QR device.
+ *
+ *  Body: { phone, message }. Used by the "Send Test Message" form on /admin/whatsapp so the
+ *  admin can prove the connection end-to-end before relying on the automatic flows.
+ *  Protected by the existing admin Bearer-token check (requireAdmin).
+ */
+import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin, jsonError } from "@/lib/admin-auth";
+import { sendWhatsAppMessage, getWhatsAppStatus } from "@/lib/whatsapp";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+export async function POST(req: NextRequest) {
+  const unauthorized = requireAdmin(req);
+  if (unauthorized) return unauthorized;
+  const body = await req.json().catch(() => ({} as Record<string, unknown>));
+
+  const phone = String(body.phone || "").trim();
+  const message = String(body.message || "").trim();
+  if (!phone) return jsonError("Phone number is required", 400);
+  if (!message) return jsonError("Message is empty", 400);
+  if (getWhatsAppStatus().status !== "connected") {
+    return jsonError("WhatsApp device is not connected — scan the QR code first", 400);
+  }
+
+  try {
+    const res = await sendWhatsAppMessage(phone, message);
+    return NextResponse.json({ ok: true, messageId: res.messageId, to: res.to });
+  } catch (e) {
+    // Never crash the page — surface the Baileys error cleanly.
+    return jsonError(e instanceof Error ? e.message.slice(0, 300) : "WhatsApp send failed", 500);
+  }
+}

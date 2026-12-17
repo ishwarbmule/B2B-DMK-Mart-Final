@@ -15,6 +15,11 @@ const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_PORTAL_BUILD: portalBuild,
   },
+  // Baileys (WhatsApp QR session) and pino must stay OUTSIDE the webpack bundle:
+  // baileys loads WASM/protobuf internals and spawns its own socket stack, which
+  // breaks when bundled. Marking them external keeps require() at runtime against
+  // the traced node_modules copied into .next/standalone (Hostinger-safe).
+  serverExternalPackages: ["@whiskeysockets/baileys", "pino"],
   // pdfmake (brochure PDF engine) is BUNDLED into the route on purpose: with it
   // marked external the serverless lambda needed file-traced node_modules +
   // font assets, which silently go missing on Vercel and 500 every request.

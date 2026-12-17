@@ -8,7 +8,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { normalizePhone, sendSms } from "@/lib/sms";
-import { sendWhatsAppText } from "@/lib/whatsapp";
+import { sendWhatsAppText } from "@/lib/whatsapp-gateway";
 
 export const dynamic = "force-dynamic";
 

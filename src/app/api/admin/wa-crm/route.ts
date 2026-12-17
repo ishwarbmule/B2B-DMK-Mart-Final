@@ -11,13 +11,14 @@
  * POST {action:"regen-verify-token"}  new webhook verify token (Meta webhook config)
  *
  * Automatic notifications (order placed / status change / OTP / forgot-password)
- * are already wired through notifyCustomer() and log themselves into WaMessage —
- * this route serves the inbox UI and the manual sends.
+ * are wired through notifyWithBaileys() (free QR device → gateway → demo) and log
+ * themselves into WaMessage — this route serves the inbox UI and the manual sends.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAdmin, jsonError } from "@/lib/admin-auth";
-import { getWhatsAppConfig, sendWhatsAppText, logWaMessage } from "@/lib/whatsapp";
+import { getWhatsAppConfig, sendWhatsAppText, logWaMessage, type NotifyResult } from "@/lib/whatsapp-gateway";
+import { sendWhatsAppMessage, getWhatsAppStatus } from "@/lib/whatsapp";
 import { getSetting, setSetting } from "@/lib/settings";
 import { parseStorePhotos } from "@/lib/cloudinary";
 
@@ -28,6 +29,29 @@ function toPhone(v: string): string {
   const digits = (v || "").replace(/\D/g, "");
   const trimmed = digits.length > 10 && digits.startsWith("91") ? digits.slice(-10) : digits;
   return trimmed.length === 10 && /^[6-9]/.test(trimmed) ? trimmed : "";
+}
+
+/** Inbox send: the free QR device first when linked (it logs itself into the inbox),
+ *  else the configured gateway chain (logged here). One WaMessage row per send. */
+async function sendInboxText(phone: string, text: string): Promise<NotifyResult> {
+  try {
+    if (getWhatsAppStatus().status === "connected") {
+      await sendWhatsAppMessage(phone, text);
+      return { ok: true, demo: false, channel: "WHATSAPP", provider: "BAILEYS" };
+    }
+  } catch (e) {
+    console.warn("[WA-CRM] QR device send failed → gateway chain:", e instanceof Error ? e.message : e);
+  }
+  const result = await sendWhatsAppText(phone, text);
+  await logWaMessage({
+    phone,
+    body: text,
+    kind: "text",
+    status: result.ok ? (result.demo ? "DEMO" : "SENT") : "FAILED",
+    provider: result.provider,
+    error: result.error,
+  });
+  return result;
 }
 
 export async function GET(req: NextRequest) {
@@ -185,15 +209,7 @@ export async function POST(req: NextRequest) {
       const text = (body.text || "").trim();
       if (!phone) return jsonError("Invalid phone number");
       if (!text) return jsonError("Type a message first");
-      const result = await sendWhatsAppText(phone, text);
-      await logWaMessage({
-        phone,
-        body: text,
-        kind: "text",
-        status: result.ok ? (result.demo ? "DEMO" : "SENT") : "FAILED",
-        provider: result.provider,
-        error: result.error,
-      });
+      const result = await sendInboxText(phone, text);
       return NextResponse.json({ ok: result.ok, demo: result.demo, error: result.error ?? null });
     }
 
@@ -205,15 +221,7 @@ export async function POST(req: NextRequest) {
       let sent = 0, failed = 0, demo = 0;
       const errors: string[] = [];
       for (const phone of phones) {
-        const result = await sendWhatsAppText(phone, text);
-        await logWaMessage({
-          phone,
-          body: text,
-          kind: "text",
-          status: result.ok ? (result.demo ? "DEMO" : "SENT") : "FAILED",
-          provider: result.provider,
-          error: result.error,
-        });
+        const result = await sendInboxText(phone, text);
         if (result.ok) { sent += 1; if (result.demo) demo += 1; } else { failed += 1; if (result.error) errors.push(`${phone}: ${result.error}`); }
       }
       return NextResponse.json({ ok: true, sent, failed, demo, errors: errors.slice(0, 8) });

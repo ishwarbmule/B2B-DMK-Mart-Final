@@ -2,8 +2,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { normalizeIdentifier, maskIdentifier } from "@/lib/customer-auth";
-import { smsTemplates } from "@/lib/sms";
-import { notifyCustomer } from "@/lib/whatsapp";
+import { notifyWithBaileys } from "@/lib/whatsapp";
+import { getForgotPasswordOtpMessage, getLoginOtpMessage } from "@/lib/whatsapp-templates";
 
 export const dynamic = "force-dynamic";
 
@@ -48,13 +48,21 @@ export async function POST(req: NextRequest) {
     data: { identifier: norm.value, code, purpose: cleanPurpose, expiresAt: new Date(Date.now() + OTP_TTL_MS) },
   });
 
-  // Deliver via WhatsApp (free-first) → SMS gateway → demo mode (phone identifiers only):
-  // the code is returned for the on-screen banner so flows stay testable. Once a channel is
-  // connected, real customers receive the code and devOtp is no longer exposed.
+  // Deliver via the free QR device first (fast OTP pacing) → gateway → SMS → demo
+  // (phone identifiers only). The code is returned for the on-screen banner so flows
+  // stay testable: devOtp is hidden only when a real channel actually delivered it.
   let devOtp: string | null = code;
   if (norm.kind === "phone") {
-    const note = await notifyCustomer(norm.value, smsTemplates.otp(code), { useOtpTemplate: true, otpCode: code });
-    if (note.ok && !note.demo) devOtp = null; // delivered for real — don't show on screen
+    try {
+      const name = customer.shopName || customer.name;
+      const text = cleanPurpose === "RESET"
+        ? getForgotPasswordOtpMessage({ customerName: name, otp: code, expiryMinutes: OTP_TTL_MS / 60000 })
+        : getLoginOtpMessage({ customerName: name, otp: code, expiryMinutes: OTP_TTL_MS / 60000 });
+      const note = await notifyWithBaileys(norm.value, text, { otp: true, useOtpTemplate: true });
+      if (note.ok && !note.demo) devOtp = null; // delivered for real — don't show on screen
+    } catch (e) {
+      console.warn("[otp] delivery skipped:", e instanceof Error ? e.message : e);
+    }
   }
 
   return NextResponse.json({

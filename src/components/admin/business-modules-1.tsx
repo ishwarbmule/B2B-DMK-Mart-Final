@@ -434,7 +434,7 @@ export function CustomersModule({ token }: { token: string }) {
     setWaNote("");
     setWaCode("");
     try {
-      const d = await call("/api/admin/whatsapp", { method: "POST", body: JSON.stringify({ action: "CUSTOMER_OTP", customerId: c.id, purpose }) });
+      const d = await call("/api/admin/whatsapp/notify", { method: "POST", body: JSON.stringify({ action: "CUSTOMER_OTP", customerId: c.id, purpose }) });
       setWaCode(String(d.code ?? ""));
       setWaUrl(String(d.waUrl ?? ""));
       if (d.mode === "GATEWAY") {
@@ -456,7 +456,7 @@ export function CustomersModule({ token }: { token: string }) {
     setWaBusy(true);
     setWaNote("");
     try {
-      const d = await call("/api/admin/whatsapp", { method: "POST", body: JSON.stringify({ action: "CUSTOM", phone: String(c.phone), message: waMsg }) });
+      const d = await call("/api/admin/whatsapp/notify", { method: "POST", body: JSON.stringify({ action: "CUSTOM", phone: String(c.phone), message: waMsg }) });
       setWaUrl(String(d.waUrl ?? ""));
       if (d.mode === "GATEWAY") {
         setWaNote("Delivered via gateway ✓");

@@ -8,7 +8,7 @@ import {
   Users, LogOut, Menu, X, Eye, Settings2, ChevronRight, Megaphone,
   Barcode as BarcodeIcon, BadgePercent, IndianRupee, Wallet, FileSpreadsheet,
   MapPin, BookOpen, Warehouse as WarehouseIcon, RefreshCcw,
-  MessageCircle, Database,
+  MessageCircle, Database, QrCode,
 } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardModule, CustomersModule, PricingModule, CompanyProductsModule } from "./business-modules-1";
@@ -34,7 +34,7 @@ import { B2bCustomersModule } from "./b2b-customers-module";
 
 type ModuleId = string;
 
-const NAV: { group: string; items: { id: ModuleId; label: string; icon: React.ComponentType<{ className?: string }>; sub?: { id: string; label: string }[] }[] }[] = [
+const NAV: { group: string; items: { id: ModuleId; label: string; icon: React.ComponentType<{ className?: string }>; sub?: { id: string; label: string }[]; href?: string }[] }[] = [
   { group: "Command Center", items: [
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "financial", label: "Financial Section", icon: Wallet },
@@ -79,6 +79,7 @@ const NAV: { group: string; items: { id: ModuleId; label: string; icon: React.Co
   ]},
   { group: "WA-CRM", items: [
     { id: "waCrm", label: "WA-CRM Inbox", icon: MessageCircle },
+    { id: "whatsappQr", label: "WhatsApp QR Device", icon: QrCode, href: "/admin/whatsapp" },
   ]},
   { group: "Website & System", items: [
     { id: "erpDirect", label: "ERP Sync", icon: RefreshCcw },
@@ -307,6 +308,9 @@ export function AdminPortal() {
           <button onClick={() => { setActive("waCrm"); setSidebarOpen(false); }} className="flex h-8 items-center gap-1.5 rounded-lg border border-green-600 bg-green-600/10 px-3 text-[12px] font-semibold text-green-400 transition-colors hover:bg-green-600/20">
             <MessageCircle className="h-3.5 w-3.5" /> WA-CRM
           </button>
+          <button onClick={() => router.push("/admin/whatsapp")} className="flex h-8 items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600/10 px-3 text-[12px] font-semibold text-emerald-400 transition-colors hover:bg-emerald-600/20">
+            <QrCode className="h-3.5 w-3.5" /> WhatsApp QR
+          </button>
           <button onClick={() => router.push("/")} className="flex h-8 items-center gap-1.5 rounded-lg border border-gray-700 px-3 text-[12px] font-medium text-gray-300 transition-colors hover:bg-gray-900">
             <Eye className="h-3.5 w-3.5" /> View store
           </button>
@@ -333,6 +337,7 @@ export function AdminPortal() {
                     <div key={it.id}>
                       <button
                         onClick={() => {
+                          if (it.href) { router.push(it.href); setSidebarOpen(false); return; }
                           if (it.sub) setOpenGroup(isOpen ? null : it.id);
                           else { setActive(it.id); setSidebarOpen(false); }
                         }}

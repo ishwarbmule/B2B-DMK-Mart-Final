@@ -429,14 +429,14 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
     setWaStatus(o.status);
     setWaNote("");
     setWaMsg(`DMK Mart order ${o.invoiceNo} — status ${o.status}.`);
-    call(`/api/admin/whatsapp?action=order-preview&orderId=${o.id}&status=${o.status}`)
+    call(`/api/admin/whatsapp/notify?action=order-preview&orderId=${o.id}&status=${o.status}`)
       .then((d) => setWaMsg(d.message ?? ""))
       .catch(() => {});
   };
 
   const pickWaStatus = (o: OrderRow, s: string) => {
     setWaStatus(s);
-    call(`/api/admin/whatsapp?action=order-preview&orderId=${o.id}&status=${s}`)
+    call(`/api/admin/whatsapp/notify?action=order-preview&orderId=${o.id}&status=${s}`)
       .then((d) => setWaMsg(d.message ?? ""))
       .catch(() => {});
   };
@@ -445,7 +445,7 @@ export function OrdersModule({ token, lockedWarehouseId }: { token: string; lock
     setWaBusy(true);
     setWaNote("");
     try {
-      const d = await call("/api/admin/whatsapp", { method: "POST", body: JSON.stringify({ action: "ORDER_STATUS", orderId: o.id, status: waStatus, message: waMsg }) });
+      const d = await call("/api/admin/whatsapp/notify", { method: "POST", body: JSON.stringify({ action: "ORDER_STATUS", orderId: o.id, status: waStatus, message: waMsg }) });
       if (d.mode === "GATEWAY") {
         setWaNote("Delivered via gateway ✓");
         toast.success("WhatsApp sent via gateway");

@@ -77,3 +77,6 @@ db/custom.db
 /download/
 .neon
 scripts/env.local.known
+
+# WhatsApp Baileys QR session credentials — paired-device keys, NEVER commit
+whatsapp_auth/

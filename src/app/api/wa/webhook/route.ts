@@ -11,7 +11,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSetting } from "@/lib/settings";
-import { logWaMessage } from "@/lib/whatsapp";
+import { logWaMessage } from "@/lib/whatsapp-gateway";
 
 export const dynamic = "force-dynamic";
 
