@@ -15,11 +15,12 @@
  *     the same buyer-scoped API the website uses (brand authority respected).
  */
 import React, { useEffect, useMemo, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { ApiProduct } from "../lib/api";
 import { deliveryUnitPrice, discountPct, formatINR, piecePriceOf, type Fulfillment } from "../lib/pricing";
 import { useApp } from "../store/app";
 import { endpoints } from "../lib/api";
+import { profileGate } from "../lib/gate";
 import { C, Chip, Spacing } from "../components/ui";
 import { QtyInput } from "../components/QtyInput";
 import { ProductCard } from "../components/ProductCard";
@@ -132,6 +133,8 @@ export function ProductDetailScreen({ route, navigation }: Nav) {
 
   const addNow = (buyNow: boolean) => {
     if (bothHidden) return;
+    // PROFILE GATE — buying (even "Add") is locked until the profile is complete
+    if (!profileGate(customer, () => navigation.navigate("EditProfile"))) return;
     addToCart(p, "SINGLE", qty);
     if (buyNow) navigation.navigate("Main", { screen: "Cart", params: { fulfillment: mode } });
     else setAdded(true);

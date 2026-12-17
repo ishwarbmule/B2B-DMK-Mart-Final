@@ -8,6 +8,7 @@ import React, { useEffect, useState } from "react";
 import { FlatList, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { formatINR, piecesForUnit, unitPriceForLine } from "../lib/pricing";
 import { useApp, cartCount } from "../store/app";
+import { profileGate } from "../lib/gate";
 import { Btn, C, Spacing } from "../components/ui";
 import { QtyInput } from "../components/QtyInput";
 import type { Fulfillment } from "../lib/pricing";
@@ -136,7 +137,11 @@ export function CartScreen({ route, navigation }: { route?: { params?: { fulfill
             label="Proceed to checkout"
             kind="dark"
             disabled={bothHidden}
-            onPress={() => navigation.navigate("Checkout", { fulfillment })}
+            onPress={() => {
+              // PROFILE GATE — checkout opens only for complete profiles
+              if (!profileGate(customer, () => navigation.navigate("EditProfile"))) return;
+              navigation.navigate("Checkout", { fulfillment });
+            }}
           />
         </View>
       </View>

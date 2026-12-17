@@ -26,6 +26,14 @@ export type Customer = {
    *  this buyer ("no pickup pricing showing" / "no delivery pricing showing") */
   pickupHidden?: boolean;
   deliveryHidden?: boolean;
+  /** store location pin + PROFILE GATE — buying is locked until the profile
+   *  (identity + store location pin + store photo) is complete (owner rule) */
+  lat?: number | null;
+  lng?: number | null;
+  geoSource?: string;
+  storePhotos?: string[];
+  profileComplete?: boolean;
+  missingProfile?: string[];
 };
 
 export type Warehouse = {
@@ -78,7 +86,7 @@ export type ApiProduct = {
   endId: string;
 };
 
-export type TopCategory = { id: string; name: string; emoji: string; image: string; color: string; productCount?: number; mids?: { id: string; name: string }[] };
+export type TopCategory = { id: string; name: string; emoji: string; image: string; color: string; productCount?: number; mids?: MidCategory[] };
 export type MidCategory = { id: string; name: string; ends?: { id: string; name: string }[] };
 export type Brand = { id: string; name: string; slug: string; logo: string; color?: string; _count?: { products: number } };
 export type Slider = {
@@ -292,6 +300,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 export const api = {
   get: <T>(path: string) => request<T>(path),
   post: <T>(path: string, body: unknown) => request<T>(path, { method: "POST", body: JSON.stringify(body) }),
+  patch: <T>(path: string, body: unknown) => request<T>(path, { method: "PATCH", body: JSON.stringify(body) }),
+  del: <T>(path: string, body?: unknown) => request<T>(path, { method: "DELETE", body: body === undefined ? undefined : JSON.stringify(body) }),
 };
 
 // ── endpoints ──────────────────────────────────────────────
@@ -314,6 +324,27 @@ export const endpoints = {
   },
   placeOrder: (body: Record<string, unknown>) =>
     api.post<{ ok: boolean; orderId: string; invoiceNo: string; otp: string; bill: Bill }>("/api/orders", body),
+  /** profile editor (My Account → Edit Profile) — the same PATCH /api/auth/me
+   *  the website uses; lat/lng drop the store-location pin (profile gate) */
+  updateProfile: (body: Record<string, unknown>) =>
+    api.patch<{ ok: boolean; customer: Customer }>("/api/auth/me", body),
+  /** store photo upload (multipart, Cloudinary server-side) — profile gate needs ≥1 */
+  uploadStorePhoto: async (fileUri: string, fileName: string, mimeType: string): Promise<{ photos: string[] }> => {
+    const form = new FormData();
+    // React Native FormData file part — { uri, name, type } (not a web Blob)
+    form.append("photos", { uri: fileUri, name: fileName, type: mimeType } as unknown as Blob);
+    const headers: Record<string, string> = {};
+    if (authToken) headers["x-customer-token"] = authToken;
+    if (warehouseId) headers["x-warehouse-id"] = warehouseId;
+    const res = await fetch(`${BASE}/api/account/store-photos`, { method: "POST", headers, body: form });
+    const text = await res.text();
+    let data: { photos?: string[]; error?: string } = {};
+    try { data = JSON.parse(text); } catch { /* keep empty */ }
+    if (!res.ok) throw new ApiError(data.error || `Upload failed (${res.status})`, res.status);
+    return { photos: data.photos ?? [] };
+  },
+  deleteStorePhoto: (url: string) =>
+    api.del<{ photos: string[] }>("/api/account/store-photos", { url }),
   /** admin-edited homepage texts (LiveText overrides + bundled defaults) */
   siteContent: () => api.get<{ overrides: Record<string, string>; defaults: Record<string, string> }>("/api/site-content"),
 };

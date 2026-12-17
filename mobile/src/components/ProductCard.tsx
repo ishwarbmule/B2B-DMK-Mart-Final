@@ -20,7 +20,7 @@
  *                           both hidden → "Pricing on request" and no numbers.
  */
 import React, { useMemo } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import type { ApiProduct } from "../lib/api";
 import { deliveryUnitPrice, discountPct, formatINR, piecePriceOf } from "../lib/pricing";
 import { C } from "./ui";
@@ -149,7 +149,21 @@ export function ProductCard({ p, onOpen }: { p: ApiProduct; onOpen: () => void }
             </Pressable>
           </View>
         ) : (
-          <Pressable style={st.addBtn} onPress={() => addToCart(p, "SINGLE", 1)}>
+          <Pressable
+            style={st.addBtn}
+            onPress={() => {
+              // PROFILE GATE — buying is locked until the profile is complete
+              // (My Account → Edit Profile finishes it); PDP/Cart/Checkout re-check
+              if (customer?.profileComplete === false) {
+                Alert.alert(
+                  "Complete your profile first",
+                  `Ordering unlocks once your profile is complete.${(customer.missingProfile ?? []).length ? `\n\nMissing: ${(customer.missingProfile ?? []).join(", ")}` : ""}\n\nGo to My Account → Edit Profile.`,
+                );
+                return;
+              }
+              addToCart(p, "SINGLE", 1);
+            }}
+          >
             <Text style={st.addBtnText}>Add Piece</Text>
           </Pressable>
         )}

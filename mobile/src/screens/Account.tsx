@@ -46,6 +46,20 @@ export function AccountScreen({ navigation }: { navigation: { navigate: (s: stri
         </View>
       </View>
 
+      {/* PROFILE COMPLETION (owner rule) — buying is locked until the profile is
+          finished; the banner lists exactly what is missing and jumps to the editor */}
+      {customer.profileComplete === false && (
+        <View style={st.gateCard}>
+          <Text style={st.gateTitle}>⚠ Profile incomplete — buying is locked</Text>
+          {(customer.missingProfile ?? []).map((m) => (
+            <Text key={m} style={st.gateItem}>• {m}</Text>
+          ))}
+          <View style={{ marginTop: Spacing.s }}>
+            <Btn label="Complete profile now" kind="primary" small onPress={() => navigation.navigate("EditProfile")} />
+          </View>
+        </View>
+      )}
+
       <View style={st.card}>
         <Text style={st.rowLabel}>Phone</Text>
         <Text style={st.rowVal}>{customer.phone}</Text>
@@ -62,6 +76,7 @@ export function AccountScreen({ navigation }: { navigation: { navigate: (s: stri
       <ErrorNote msg={err} />
 
       <View style={{ marginTop: Spacing.l, gap: Spacing.s }}>
+        <Btn label="Edit profile" onPress={() => navigation.navigate("EditProfile")} kind="primary" />
         <Btn label="My orders" onPress={() => navigation.navigate("Orders")} kind="outline" />
         <Btn label="Change godown" onPress={() => navigation.navigate("WarehouseSelect")} kind="outline" />
         <Btn label="Change password" onPress={changePw} kind="outline" />
@@ -82,6 +97,9 @@ const st = StyleSheet.create({
   tierChip: { backgroundColor: C.yellow, borderRadius: 999, paddingHorizontal: 14, paddingVertical: 6, marginTop: Spacing.m },
   tierText: { color: C.ink, fontWeight: "900", fontSize: 12 },
   card: { backgroundColor: C.white, borderRadius: 14, borderWidth: 1, borderColor: C.lightGray, padding: Spacing.l, marginTop: Spacing.l },
+  gateCard: { backgroundColor: C.orangeBg, borderWidth: 1, borderColor: "#FDE68A", borderRadius: 14, padding: Spacing.m, marginTop: Spacing.l },
+  gateTitle: { fontSize: 13, fontWeight: "900", color: C.orange },
+  gateItem: { fontSize: 12.5, color: "#92400E", fontWeight: "600", marginTop: 3 },
   rowLabel: { fontSize: 11, fontWeight: "800", color: "#9CA3AF", textTransform: "uppercase", marginTop: 10 },
   rowVal: { fontSize: 14, color: C.ink, marginTop: 2, lineHeight: 19 },
   footer: { textAlign: "center", color: C.gray, fontSize: 12, marginTop: Spacing.xl },

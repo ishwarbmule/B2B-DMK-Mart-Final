@@ -33,6 +33,7 @@ import { CheckoutScreen } from "./src/screens/Checkout";
 import { OrderSuccessScreen } from "./src/screens/OrderSuccess";
 import { OrdersScreen } from "./src/screens/Orders";
 import { AccountScreen } from "./src/screens/Account";
+import { EditProfileScreen } from "./src/screens/EditProfile";
 import { CompaniesScreen } from "./src/screens/Companies";
 import { ReadyToDispatchScreen } from "./src/screens/ReadyToDispatch";
 
@@ -179,6 +180,7 @@ function Root({ splashDone }: { splashDone: boolean }) {
       <Stack.Screen name="Checkout" component={CheckoutScreen as never} options={{ title: "Checkout", headerBackTitle: "" }} />
       <Stack.Screen name="OrderSuccess" component={OrderSuccessScreen as never} options={{ title: "Order placed", headerBackTitle: "" }} />
       <Stack.Screen name="Orders" component={OrdersScreen as never} options={{ title: "My orders", headerBackTitle: "" }} />
+      <Stack.Screen name="EditProfile" component={EditProfileScreen as never} options={{ title: "Edit Profile", headerBackTitle: "" }} />
       <Stack.Screen name="ChangePassword" component={ChangePasswordScreen as never} options={{ title: "Password", headerBackTitle: "" }} />
       <Stack.Screen name="WarehouseSelect" component={WarehouseSelectScreen as never} options={{ title: "Change godown", headerBackTitle: "" }} />
     </Stack.Navigator>

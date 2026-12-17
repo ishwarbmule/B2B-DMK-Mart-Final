@@ -113,10 +113,11 @@ export async function previewErpCustomers(m: CustomerMapping, page = 1, q = ""):
   return { rows, total };
 }
 
-/** "tier1".."tier5" passes through; A/PLATINUM→1, B/GOLD→2, C/SILVER→3, D→4; unknown → tier4 */
+/** "tier1".."tier5" passes through (also "tier4Retailer" style ERP values);
+ *  A/PLATINUM→1, B/GOLD→2, C/SILVER→3, D→4; unknown → tier4 */
 function mapErpTier(v: string): string {
   const s = (v || "").trim().toLowerCase();
-  const direct = s.match(/^tier\s*([1-5])$/);
+  const direct = s.match(/^tier\s*([1-5])/);
   if (direct) return `tier${direct[1]}`;
   if (/plat(inum)?|^a$|premium/.test(s)) return "tier1";
   if (/gold|^b$|diamond/.test(s)) return "tier2";

@@ -5,6 +5,7 @@ import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { endpoints, type ApiOrder } from "../lib/api";
 import { formatINR, unitPriceForLine } from "../lib/pricing";
 import { useApp } from "../store/app";
+import { profileGate } from "../lib/gate";
 import { Btn, C, ErrorNote, Spacing, styles as ui } from "../components/ui";
 import type { Fulfillment } from "../lib/pricing";
 
@@ -40,6 +41,9 @@ export function CheckoutScreen({ route, navigation }: { route: { params: { fulfi
       setErr("Your cart is empty.");
       return;
     }
+    // PROFILE GATE (owner rule) — the server refuses orders from incomplete
+    // profiles; give the buyer the fix path instead of an error message
+    if (!profileGate(customer, () => navigation.navigate("EditProfile"))) return;
     if (fulfillment === "DELIVERY") {
       if (address.trim().length < 6) return setErr("Enter the complete delivery address.");
       if (city.trim().length < 2) return setErr("Enter the city.");
@@ -69,7 +73,13 @@ export function CheckoutScreen({ route, navigation }: { route: { params: { fulfi
       const order = { id: r.orderId, invoiceNo: r.invoiceNo, otp: r.otp, bill: r.bill } as unknown as ApiOrder;
       navigation.replace("OrderSuccess", { order });
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Could not place the order");
+      const msg = e instanceof Error ? e.message : "Could not place the order";
+      setErr(msg);
+      // server-side profile gate fired (deploy window or stale session data) —
+      // send the buyer to their profile to finish it
+      if (msg.startsWith("Complete your profile")) {
+        setTimeout(() => navigation.navigate("EditProfile"), 900);
+      }
     } finally {
       setBusy(false);
     }
