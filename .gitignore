@@ -80,3 +80,28 @@ scripts/env.local.known
 
 # WhatsApp Baileys QR session credentials — paired-device keys, NEVER commit
 whatsapp_auth/
+
+# scratch: verification screenshots + one-off data dumps (kept local only, never push)
+scripts/*.png
+scripts/*.jpg
+scripts/diwali/
+scripts/gen-imgs/
+scripts/wh-images/
+scripts/qa/
+scripts/catalog-final.json
+scripts/category-assignments.json
+scripts/category-mapping.json
+scripts/category-payload.json
+scripts/db-products-dump*.json
+scripts/dmk-catalog.json
+scripts/dmk-products.json
+scripts/excel-products.json
+scripts/file-products-norm.json
+scripts/final-image-update.json
+scripts/image-url-map.json
+scripts/img-fuzzy-mapping.json
+scripts/live-vs-excel.json
+scripts/neon-pull.json
+scripts/prod-products-dump.json
+# local git backups
+.git-backup/
