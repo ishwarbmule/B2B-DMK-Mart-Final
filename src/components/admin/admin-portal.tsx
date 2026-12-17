@@ -8,7 +8,7 @@ import {
   Users, LogOut, Menu, X, Eye, Settings2, ChevronRight, Megaphone,
   Barcode as BarcodeIcon, BadgePercent, IndianRupee, Wallet, FileSpreadsheet,
   MapPin, BookOpen, Warehouse as WarehouseIcon, RefreshCcw,
-  MessageCircle, Database, QrCode,
+  Database, QrCode,
 } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardModule, CustomersModule, PricingModule, CompanyProductsModule } from "./business-modules-1";
@@ -29,7 +29,6 @@ import { StoreMapModule } from "./store-map-module";
 import { BrochureModule } from "./brochure-module";
 import { LiveEditorModule } from "./live-editor-module";
 import { LoginPageManagement } from "./login-page-module";
-import { WaCrmModule } from "./wa-crm-module";
 import { B2bCustomersModule } from "./b2b-customers-module";
 
 type ModuleId = string;
@@ -77,8 +76,7 @@ const NAV: { group: string; items: { id: ModuleId; label: string; icon: React.Co
     { id: "customers", label: "Customer Management", icon: Users },
     { id: "b2bCustomers", label: "B2B Customers (ERP)", icon: Database },
   ]},
-  { group: "WA-CRM", items: [
-    { id: "waCrm", label: "WA-CRM Inbox", icon: MessageCircle },
+  { group: "WhatsApp", items: [
     { id: "whatsappQr", label: "WhatsApp QR Device", icon: QrCode, href: "/admin/whatsapp" },
   ]},
   { group: "Website & System", items: [
@@ -254,7 +252,6 @@ export function AdminPortal() {
       case "barcodes": return <BarcodeStudio token={token} />;
       case "customers": return <CustomersModule token={token} />;
       case "b2bCustomers": return <B2bCustomersModule token={token} />;
-      case "waCrm": return <WaCrmModule token={token} />;
       case "storeMap": return <StoreMapModule token={token} />;
       case "brochure": return <BrochureModule token={token} />;
       case "salesTeam": return <SalesTeamModule token={token} />;
@@ -305,9 +302,6 @@ export function AdminPortal() {
           <p className="text-[14px] font-semibold text-white">DMK Mart <span className="hidden text-yellow-400 sm:inline">Super Admin</span></p>
         </div>
         <div className="flex items-center gap-2">
-          <button onClick={() => { setActive("waCrm"); setSidebarOpen(false); }} className="flex h-8 items-center gap-1.5 rounded-lg border border-green-600 bg-green-600/10 px-3 text-[12px] font-semibold text-green-400 transition-colors hover:bg-green-600/20">
-            <MessageCircle className="h-3.5 w-3.5" /> WA-CRM
-          </button>
           <button onClick={() => router.push("/admin/whatsapp")} className="flex h-8 items-center gap-1.5 rounded-lg border border-emerald-600 bg-emerald-600/10 px-3 text-[12px] font-semibold text-emerald-400 transition-colors hover:bg-emerald-600/20">
             <QrCode className="h-3.5 w-3.5" /> WhatsApp QR
           </button>

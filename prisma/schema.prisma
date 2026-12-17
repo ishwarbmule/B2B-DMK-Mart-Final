@@ -213,8 +213,6 @@ model Customer {
   // erpSyncedAt = last pull from ERP. The ERP itself is NEVER written to.
   erpType            String    @default("")
   erpSyncedAt        DateTime?
-  // WhatsApp CRM inbox — conversation history (in + out) for this customer
-  waMessages         WaMessage[]
   orders             Int       @default(0)
   totalSpent         Float     @default(0)
   createdAt          DateTime  @default(now())
@@ -238,30 +236,6 @@ model CustomerProductPrice {
   @@unique([customerId, productId])
 }
 
-/// WHATSAPP CRM — every WhatsApp message the system sends or receives, so the
-/// admin WA-CRM inbox shows the full conversation per customer: automatic
-/// notifications (order placed / status / OTP / forgot-password), manual sends
-/// from the admin, and inbound replies from the WhatsApp webhook.
-model WaMessage {
-  id          String    @id @default(cuid())
-  phone       String // normalized 10-digit (E.164-less) customer number
-  customerId  String?
-  customer    Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  direction   String    @default("OUT") // OUT = store → customer | IN = customer → store
-  body        String    @db.Text
-  kind        String    @default("text") // text | template | auto (order/otp/status) | inbound
-  template    String    @default("") // template name when kind=template
-  status      String    @default("QUEUED") // SENT | FAILED | DEMO | RECEIVED | QUEUED
-  provider    String    @default("") // OFF | META | WACRM | ULTRAMSG | GREENAPI
-  error       String?   @db.Text
-  waMessageId String    @default("") // provider message id (webhook de-dup)
-  readAt      DateTime? // admin opened this message in the inbox
-  createdAt   DateTime  @default(now())
-
-  @@index([phone])
-  @@index([customerId])
-  @@index([createdAt])
-}
 
 // ───────────────────────── ORDERS (OTP + unit-aware items) ─────────────────────────
 

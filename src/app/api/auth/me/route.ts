@@ -121,9 +121,12 @@ export async function GET(req: NextRequest) {
       lat: customer.lat ?? null,
       lng: customer.lng ?? null,
       geoSource: customer.geoSource ?? "",
-      // PROFILE GATE — missing-field labels + boolean for the buy gates
+      // PROFILE GATE — missing-field LABELS + boolean for the buy gates.
+      // Labels only (strings) — /api/orders, the account checklist and the cart
+      // drawer all expect strings; raw {key,label} objects crash the account
+      // page ("Objects are not valid as a React child").
       profileComplete,
-      missingProfile,
+      missingProfile: missingProfile.map((m) => m.label),
     },
     nearestWarehouse: nearest
       ? { id: nearest.id, name: nearest.name, city: nearest.city, address: nearest.address, phone: nearest.phone, isDefault: nearest.isDefault }

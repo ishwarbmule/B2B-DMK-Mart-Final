@@ -9,7 +9,7 @@
  *    keep the pairing; only a phone-side unlink needs a fresh scan.
  * 4. Once connected, all 4 automatic flows (order placed / status change / forgot-password
  *    OTP / login OTP) send free through this device with anti-ban message variation, and
- *    the manual sends in Orders / Customers / WA-CRM inbox go through it too.
+ *    the manual sends in Orders / Customers go through it too.
  *
  * While connecting/QR the page polls GET /api/admin/whatsapp every 3 seconds so the
  * rotated QR stays fresh; polling stops as soon as the device is connected.

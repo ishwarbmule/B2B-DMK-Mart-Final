@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
       const text = cleanPurpose === "RESET"
         ? getForgotPasswordOtpMessage({ customerName: name, otp: code, expiryMinutes: OTP_TTL_MS / 60000 })
         : getLoginOtpMessage({ customerName: name, otp: code, expiryMinutes: OTP_TTL_MS / 60000 });
-      const note = await notifyWithBaileys(norm.value, text, { otp: true, useOtpTemplate: true });
+      const note = await notifyWithBaileys(norm.value, text, { otp: true });
       if (note.ok && !note.demo) devOtp = null; // delivered for real — don't show on screen
     } catch (e) {
       console.warn("[otp] delivery skipped:", e instanceof Error ? e.message : e);

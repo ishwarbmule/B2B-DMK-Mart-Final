@@ -1,4 +1,4 @@
-/** WhatsApp QR-device channel — the FREE engine behind WA-CRM (Baileys).
+/** WhatsApp QR-device channel — DMK Mart's free WhatsApp engine (Baileys).
  *
  *  How it works (WhatsApp-Web style, no Meta business account, no per-message cost):
  *  1. Admin opens Admin → WhatsApp QR and clicks "Generate QR Code".
@@ -15,9 +15,10 @@
  *  • sendWhatsAppMessage() waits a human-like random pause (0.8–2s, OTPs 0.5–1.2s) before sending;
  *  • no attachments/links blasts, no broadcast loops — plain 1:1 texts only.
  *
- *  Delivery policy for automatic flows: Baileys first (free), and when the device is
- *  not connected the legacy gateway chain (notifyCustomer: Meta/WACRM/UltraMsg → SMS →
- *  demo log) takes over — checkout, status updates and OTP flows NEVER break.
+ *  Delivery policy for automatic flows: the free Baileys QR device only — when the
+ *  device is not connected the event is logged and the flow continues (checkout,
+ *  status updates and OTP flows NEVER break). The paid WA-CRM gateway chain was
+ *  removed by design.
  */
 
 import makeWASocket, {
@@ -31,9 +32,17 @@ import QRCode from "qrcode";
 import pino from "pino";
 import path from "path";
 import fs from "fs";
-import { logWaMessage, notifyCustomer, type NotifyResult } from "./whatsapp-gateway";
 
 export type WhatsAppConnectionStatus = "disconnected" | "connecting" | "qr" | "connected";
+
+/** Result contract for automatic flows — Baileys QR device only (WA-CRM gateway removed). */
+export type NotifyResult = {
+  ok: boolean;
+  demo: boolean;
+  channel: "WHATSAPP" | "DEMO";
+  provider: "BAILEYS" | "OFF";
+  error?: string;
+};
 
 const AUTH_DIR = path.join(process.cwd(), "whatsapp_auth");
 
@@ -256,7 +265,7 @@ function friendlySendError(raw: string, jid: string): string {
  * Send one WhatsApp text through the linked QR device.
  *  - throws when the device is not connected (callers wrap in try/catch and fall back);
  *  - random 0.8–2s human-like pause before sending (0.5–1.2s for OTP codes);
- *  - every send is mirrored into the WA-CRM inbox (WaMessage).
+ *  - sends are logged server-side (console) — the WA-CRM inbox mirror was removed.
  */
 export async function sendWhatsAppMessage(
   phone: string,
@@ -324,39 +333,28 @@ export async function sendWhatsAppMessage(
   const messageId = res?.key?.id || "";
   const toDigits = target.replace(/@s\.whatsapp\.net$/, "").split(":")[0];
 
-  void logWaMessage({
-    phone: toDigits,
-    body: text,
-    kind: "auto",
-    status: "SENT",
-    provider: "BAILEYS",
-    waMessageId: messageId,
-  });
+  console.log(`[WA-QR] message sent to +${toDigits} (id ${messageId || "n/a"})`);
   return { ok: true, messageId, to: toDigits };
 }
 
 /**
  * The entry point used by ALL automatic flows (order placed / status / OTP).
- * Baileys QR device first (free) → on ANY failure the legacy chain
- * (Meta/WACRM/UltraMsg gateway → SMS → demo log) fires, so checkout and OTPs never break.
+ * Single channel: the free Baileys QR device. If the device is not connected or the
+ * send fails, this resolves with ok:false — callers never break; the event is logged
+ * server-side (the WA-CRM gateway fallback chain was removed by design).
  * NEVER throws — always resolves with a result the caller can inspect (or ignore).
  */
 export async function notifyWithBaileys(
   phone: string,
   text: string,
-  opts?: { otp?: boolean; useOtpTemplate?: boolean; templateKey?: "wa_order_template" | "wa_status_template"; params?: string[] },
+  opts?: { otp?: boolean },
 ): Promise<NotifyResult> {
   try {
     await sendWhatsAppMessage(phone, text, { otp: opts?.otp });
     return { ok: true, demo: false, channel: "WHATSAPP", provider: "BAILEYS" };
   } catch (e) {
     const reason = e instanceof Error ? e.message : "Baileys send failed";
-    console.warn(`[WA-QR] falling back to gateway chain: ${reason}`);
-  }
-  try {
-    return await notifyCustomer(phone, text, { useOtpTemplate: opts?.useOtpTemplate, templateKey: opts?.templateKey, params: opts?.params });
-  } catch (e) {
-    console.warn("[WA-QR] gateway fallback also failed:", e instanceof Error ? e.message : e);
-    return { ok: false, demo: true, channel: "DEMO", provider: "OFF", error: e instanceof Error ? e.message : "notify failed" };
+    console.warn(`[WA-QR] automatic send skipped (${reason}) — flow continues without WhatsApp`);
+    return { ok: false, demo: true, channel: "DEMO", provider: "OFF", error: reason };
   }
 }

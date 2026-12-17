@@ -116,13 +116,13 @@ export async function PATCH(req: NextRequest) {
         const phone = cust?.phone || row.phone;
         if (phone) {
           const support = (await db.setting.findUnique({ where: { key: "support_phone" } }))?.value || "";
-          // Anti-ban varied status update — free QR device first → gateway → SMS → demo.
+          // Anti-ban varied status update — free QR device (Baileys).
           void notifyWithBaileys(phone, getOrderStatusMessage({
             customerName: row.customerName,
             orderId: row.invoiceNo,
             status,
             trackingNote: support ? `Any query? Call ${support}.` : "",
-          }), { templateKey: "wa_status_template", params: [row.invoiceNo, status, support || "-"] });
+          }));
         }
       } catch (e) {
         console.warn("[orders] status WhatsApp skipped:", e instanceof Error ? e.message : e);

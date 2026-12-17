@@ -137,36 +137,6 @@ const TABLE_STATEMENTS: Array<{ table: string; sql: string }> = [
     table: "CustomerProductPrice_customerId_idx",
     sql: `CREATE INDEX IF NOT EXISTS "CustomerProductPrice_customerId_idx" ON "CustomerProductPrice"("customerId")`,
   },
-  {
-    table: "WaMessage",
-    sql: `CREATE TABLE IF NOT EXISTS "WaMessage" (
-  "id" TEXT NOT NULL PRIMARY KEY,
-  "phone" TEXT NOT NULL DEFAULT '',
-  "customerId" TEXT,
-  "direction" TEXT NOT NULL DEFAULT 'OUT',
-  "body" TEXT NOT NULL,
-  "kind" TEXT NOT NULL DEFAULT 'text',
-  "template" TEXT NOT NULL DEFAULT '',
-  "status" TEXT NOT NULL DEFAULT 'QUEUED',
-  "provider" TEXT NOT NULL DEFAULT '',
-  "error" TEXT,
-  "waMessageId" TEXT NOT NULL DEFAULT '',
-  "readAt" TIMESTAMP(3),
-  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
-)`,
-  },
-  {
-    table: "WaMessage_phone_idx",
-    sql: `CREATE INDEX IF NOT EXISTS "WaMessage_phone_idx" ON "WaMessage"("phone")`,
-  },
-  {
-    table: "WaMessage_customerId_idx",
-    sql: `CREATE INDEX IF NOT EXISTS "WaMessage_customerId_idx" ON "WaMessage"("customerId")`,
-  },
-  {
-    table: "WaMessage_createdAt_idx",
-    sql: `CREATE INDEX IF NOT EXISTS "WaMessage_createdAt_idx" ON "WaMessage"("createdAt")`,
-  },
 ];
 
 export async function GET(req: NextRequest) {

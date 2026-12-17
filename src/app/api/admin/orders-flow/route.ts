@@ -21,7 +21,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAdmin, jsonError } from "@/lib/admin-auth";
 import { requireStaff, staffIdentity } from "@/lib/staff-auth";
-import { notifyCustomer } from "@/lib/whatsapp-gateway";
 import { sendWhatsAppMessage, getWhatsAppStatus } from "@/lib/whatsapp";
 import { unitPriceForLine, piecesForUnit } from "@/lib/pricing";
 
@@ -31,7 +30,7 @@ export const maxDuration = 60;
 function round2(n: number) { return Math.round(n * 100) / 100; }
 function num2(n: number) { return Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 
-/** Manual order texts: free QR device first (Baileys), then the legacy gateway chain. */
+/** Manual order texts: free QR device (Baileys) only — WA-CRM gateway removed. */
 async function sendOrderText(phone: string, text: string) {
   try {
     if (getWhatsAppStatus().status === "connected") {
@@ -39,9 +38,9 @@ async function sendOrderText(phone: string, text: string) {
       return { ok: true, demo: false, channel: "WHATSAPP" as const, provider: "BAILEYS" };
     }
   } catch (e) {
-    console.warn("[orders-flow] QR device send failed → gateway:", e instanceof Error ? e.message : e);
+    console.warn("[orders-flow] QR device send failed:", e instanceof Error ? e.message : e);
   }
-  return notifyCustomer(phone, text);
+  return { ok: false, demo: true, channel: "DEMO" as const, provider: "OFF" as const, error: "WhatsApp QR device not connected" };
 }
 
 /** Who is acting — for editedBy / confirmedBy stamps. */

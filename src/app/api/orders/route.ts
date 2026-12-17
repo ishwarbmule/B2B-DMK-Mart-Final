@@ -397,7 +397,7 @@ export async function POST(req: NextRequest) {
           orderId: invoiceNo,
           totalAmount: grandTotal,
           itemCount: lines.length,
-        }), { templateKey: "wa_order_template", params: [invoiceNo, "Pending confirmation", otp] });
+        }));
       } catch (e) {
         console.warn("[orders] WhatsApp confirmation skipped:", e instanceof Error ? e.message : e);
       }

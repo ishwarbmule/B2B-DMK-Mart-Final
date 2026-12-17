@@ -1,7 +1,8 @@
 /** POST/GET /api/admin/whatsapp/notify — admin manual WhatsApp sending (moved from
  *  /api/admin/whatsapp, which is now the QR-device connection endpoint).
  *
- *  Delivery order: linked QR device (Baileys, free) → configured gateway → wa.me deep link.
+ *  Delivery order: linked QR device (Baileys, free) → wa.me deep link (manual, free).
+ *  (The WA-CRM provider gateway chain was removed — the QR device is the only automatic channel.)
  *
  *  POST body by action:
  *  - ORDER_STATUS  { orderId, status, message? }   → status-aware message, send attempt, wa.me URL back
@@ -18,7 +19,6 @@ import { db } from "@/lib/db";
 import { jsonError } from "@/lib/admin-auth";
 import { requireStaff } from "@/lib/staff-auth";
 import { normalizePhone } from "@/lib/sms";
-import { notifyCustomer, getWhatsAppConfig } from "@/lib/whatsapp-gateway";
 import { sendWhatsAppMessage, getWhatsAppStatus } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
@@ -59,21 +59,18 @@ function orderMessage(o: OrderLike, support: string, override?: string): string 
   }
 }
 
-async function attemptSend(phone: string, message: string, opts?: { useOtpTemplate?: boolean; otpCode?: string }) {
+async function attemptSend(phone: string, message: string, opts?: { otp?: boolean }) {
   // 1) Free QR device first — if the admin linked their WhatsApp via /admin/whatsapp.
   try {
     if (getWhatsAppStatus().status === "connected") {
-      await sendWhatsAppMessage(phone, message, { otp: opts?.useOtpTemplate });
-      return { mode: "GATEWAY" as const, sent: true };
+      await sendWhatsAppMessage(phone, message, { otp: opts?.otp });
+      return { mode: "GATEWAY" as const, sent: true, error: undefined as string | undefined };
     }
   } catch (e) {
     console.warn("[WA:notify] QR device send failed, falling back:", e instanceof Error ? e.message : e);
   }
-  // 2) Configured provider gateway (Meta / WACRM / UltraMsg / GreenAPI) → else wa.me manual.
-  const cfg = await getWhatsAppConfig().catch(() => null);
-  if (!cfg?.enabled) return { mode: "MANUAL" as const, sent: false };
-  const res = await notifyCustomer(phone, message, opts ?? {});
-  return { mode: (res.ok && !res.demo ? "GATEWAY" : "MANUAL") as "GATEWAY" | "MANUAL", sent: res.ok && !res.demo, error: res.error };
+  // 2) No gateway (WA-CRM removed) — the admin sends it free via the wa.me deep link.
+  return { mode: "MANUAL" as const, sent: false, error: "QR device not connected — use the wa.me link" };
 }
 
 export async function GET(req: NextRequest) {
@@ -125,7 +122,7 @@ export async function POST(req: NextRequest) {
       const support = await supportPhone();
       const what = purpose === "RESET" ? "reset your password" : "log in";
       const message = `Namaste ${c.shopName || c.name}! Your DMK Mart code to ${what} is ${code}. Valid 10 minutes — do not share it with anyone.${support ? ` Help: ${support}` : ""} — DMK Mart B2B`;
-      const send = await attemptSend(identifier, message, { useOtpTemplate: true, otpCode: code });
+      const send = await attemptSend(identifier, message, { otp: true });
       await db.activityLog.create({
         data: { action: "UPDATE", entity: "whatsapp", entityId: c.id, detail: `${purpose} OTP generated for ${c.phone} — admin WhatsApp send (${send.mode})`, user: "Super Admin" },
       });

@@ -485,7 +485,12 @@ function AccountInner() {
                     Ordering is locked until every item below is done — it helps our team verify your business and serve you faster.
                   </p>
                   <ul className="mt-2.5 space-y-1.5">
-                    {customer.missingProfile!.map((label) => (
+                    {customer.missingProfile!.map((m) => {
+                      // API contract is label strings; tolerate {key,label} objects so a
+                      // shape drift can never crash the whole route again (React throws
+                      // "Objects are not valid as a React child" on raw objects).
+                      const label = typeof m === "string" ? m : (m as { label?: unknown })?.label != null ? String((m as { label: unknown }).label) : String(m);
+                      return (
                       <li key={label} className="flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-[12px] font-semibold text-gray-800">
                         <span className="h-2 w-2 shrink-0 rounded-full bg-red-500" />
                         {label}
@@ -501,7 +506,8 @@ function AccountInner() {
                           </button>
                         )}
                       </li>
-                    ))}
+                      );
+                    })}
                   </ul>
                 </div>
               )}
