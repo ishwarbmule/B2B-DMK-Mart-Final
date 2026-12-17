@@ -28,7 +28,9 @@ export async function POST(req: NextRequest) {
     const res = await sendWhatsAppMessage(phone, message);
     return NextResponse.json({ ok: true, messageId: res.messageId, to: res.to });
   } catch (e) {
-    // Never crash the page — surface the Baileys error cleanly.
-    return jsonError(e instanceof Error ? e.message.slice(0, 300) : "WhatsApp send failed", 500);
+    // Never crash the page — log the raw cause for server.log and surface it cleanly.
+    const raw = e instanceof Error ? e.message : String(e);
+    console.error(`[WA-QR] send API failed for ${phone.replace(/\d(?=\d{4})/g, "*")}: ${raw}`);
+    return jsonError(raw.slice(0, 300) || "WhatsApp send failed", 502);
   }
 }

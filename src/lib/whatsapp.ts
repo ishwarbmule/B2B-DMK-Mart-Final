@@ -226,11 +226,30 @@ export async function disconnectWhatsApp(): Promise<ReturnType<typeof getWhatsAp
   return getWhatsAppStatus();
 }
 
-/** Strip non-digits; a bare 10-digit Indian mobile gets 91 prepended → JID. */
-function toJid(phone: string): string {
-  let digits = String(phone || "").replace(/\D/g, "");
-  if (digits.length === 10 && /^[6-9]/.test(digits)) digits = `91${digits}`;
-  return `${digits}@s.whatsapp.net`;
+/** Normalize an Indian mobile number to the 91XXXXXXXXXX form Baileys needs.
+ *  Accepts +91 98765 43210 / 91-9876543210 / 09876543210 (trunk 0) / 9876543210.
+ *  Returns null when the input cannot be a valid Indian WhatsApp number. */
+export function normalizeIndianPhone(phone: string): string | null {
+  let d = String(phone || "").replace(/\D/g, "");
+  if (d.length === 12 && d.startsWith("91") && /^[6-9]/.test(d.slice(2))) return d;
+  if (d.length === 11 && d.startsWith("0")) d = d.slice(1); // trunk-style 0-prefixed
+  if (d.length === 10 && /^[6-9]/.test(d)) return `91${d}`;
+  return null;
+}
+
+function toJid(phone: string): string | null {
+  const n = normalizeIndianPhone(phone);
+  return n ? `${n}@s.whatsapp.net` : null;
+}
+
+/** Translate Baileys' terse errors into something the admin can act on. */
+function friendlySendError(raw: string, jid: string): string {
+  if (/bad request/i.test(raw)) {
+    return `WhatsApp rejected the send to ${jid} (Bad Request) — the number format is invalid or the device just re-linked; wait ~30s and retry`;
+  }
+  if (/not on whatsapp|not registered/i.test(raw)) return `${jid.replace(/@s\.whatsapp\.net$/, "")} is not on WhatsApp`;
+  if (/closed|timed ?out|stream/i.test(raw)) return `WhatsApp connection dropped mid-send (${raw}) — retry in a few seconds`;
+  return raw.slice(0, 200);
 }
 
 /**
@@ -247,26 +266,73 @@ export async function sendWhatsAppMessage(
   if (rt.status !== "connected" || !rt.sock) {
     throw new Error("WhatsApp device is not connected — open Admin → WhatsApp QR and scan the code");
   }
-  const to = toJid(phone);
-  if (!to.startsWith("91") && !to.includes("status")) {
-    throw new Error(`Invalid WhatsApp number: ${phone}`);
+  const jid = toJid(phone);
+  if (!jid) {
+    throw new Error(
+      `Invalid WhatsApp number "${phone}" — enter a 10-digit Indian mobile (98765 43210) or full +91 format`,
+    );
   }
+
   // Human pacing — keeps the daily trickle looking like a person, not a bot.
   const [min, max] = opts?.otp ? [500, 1200] : [800, 2000];
   await sleep(Math.floor(min + Math.random() * (max - min)));
 
-  const res = await rt.sock.sendMessage(to, { text });
+  // Right after pairing, WhatsApp is still syncing app state — sending inside that
+  // window is exactly what produces the cryptic "Bad Request". Small grace period.
+  if (rt.lastConnectedAt && Date.now() - rt.lastConnectedAt < 3000) {
+    await sleep(3000 - (Date.now() - rt.lastConnectedAt));
+  }
+
+  // Canonical JID + existence check — turns "number not on WhatsApp" into a clear
+  // message instead of WhatsApp's bare "Bad Request" rejection.
+  let target = jid;
+  try {
+    const onWa = (await rt.sock.onWhatsApp(jid.replace(/@s\.whatsapp\.net$/, ""))) || [];
+    const hit = onWa.find((r) => r.exists);
+    if (!hit) {
+      throw new Error(
+        `+${jid.replace(/@s\.whatsapp\.net$/, "")} is not registered on WhatsApp — double-check the number (country code included)`,
+      );
+    }
+    target = hit.jid || jid;
+  } catch (e) {
+    if (e instanceof Error && /not registered on WhatsApp/.test(e.message)) throw e;
+    console.warn("[WA-QR] onWhatsApp lookup failed — sending to canonical JID anyway:", e instanceof Error ? e.message : e);
+  }
+
+  let res;
+  try {
+    res = await rt.sock.sendMessage(target, { text });
+  } catch (e) {
+    const raw = e instanceof Error ? e.message : String(e);
+    const transient = /closed|timed ?out|stream|restart|disconnect|precondition/i.test(raw);
+    if (!transient) {
+      console.error(`[WA-QR] send to ${target} failed: ${raw}`);
+      throw new Error(friendlySendError(raw, target));
+    }
+    console.warn(`[WA-QR] transient send failure to ${target} (${raw}) — retrying once in 2.5s`);
+    await sleep(2500);
+    try {
+      res = await rt.sock.sendMessage(target, { text });
+    } catch (e2) {
+      const raw2 = e2 instanceof Error ? e2.message : String(e2);
+      console.error(`[WA-QR] send to ${target} failed for good: ${raw2}`);
+      throw new Error(friendlySendError(raw2, target));
+    }
+  }
+
   const messageId = res?.key?.id || "";
+  const toDigits = target.replace(/@s\.whatsapp\.net$/, "").split(":")[0];
 
   void logWaMessage({
-    phone: to.replace("@s.whatsapp.net", ""),
+    phone: toDigits,
     body: text,
     kind: "auto",
     status: "SENT",
     provider: "BAILEYS",
     waMessageId: messageId,
   });
-  return { ok: true, messageId, to };
+  return { ok: true, messageId, to: toDigits };
 }
 
 /**

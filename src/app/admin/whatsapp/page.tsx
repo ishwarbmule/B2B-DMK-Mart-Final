@@ -250,7 +250,7 @@ export default function WhatsAppQrPage() {
                 <Input
                   value={testPhone}
                   onChange={(e) => setTestPhone(e.target.value)}
-                  placeholder="Phone (10-digit or with 91)"
+                  placeholder="98765 43210 or +91 98765 43210"
                   inputMode="tel"
                 />
                 <Input
