@@ -14,6 +14,7 @@ import { smsTemplates } from "@/lib/sms";
 import { notifyCustomer } from "@/lib/whatsapp";
 import { GUEST_TIER, customerRuleSwap, isHiddenSource, piecesForUnit, unitPriceForLine, round2, isFulfillment, type Fulfillment } from "@/lib/pricing";
 import { beltOfLocation, servingWarehouseFor } from "@/lib/maharashtra";
+import { missingProfileFields } from "@/lib/profile";
 
 export const dynamic = "force-dynamic";
 
@@ -108,10 +109,23 @@ export async function POST(req: NextRequest) {
     }
     // Explicit select — this fetch must not read the pricing-rule columns (a
     // deploy→schema-sync window would otherwise 500 every checkout).
-    const cust = await db.customer.findUnique({
-      where: { id: customerId },
-      select: { status: true, tier: true, customerType: true },
-    });
+    let cust: { status: string; tier: string; customerType: string; name: string; shopName: string; email: string; gstin: string; address: string; city: string; pincode: string; lat: number | null; lng: number | null; storePhotos: string } | null = null;
+    try {
+      cust = await db.customer.findUnique({
+        where: { id: customerId },
+        select: {
+          status: true, tier: true, customerType: true,
+          name: true, shopName: true, email: true, gstin: true, address: true,
+          city: true, pincode: true, lat: true, lng: true, storePhotos: true,
+        },
+      });
+    } catch {
+      // ultra-defensive: a never-schema-synced DB would 500 every checkout — degrade to no gate
+      cust = await db.customer.findUnique({
+        where: { id: customerId },
+        select: { status: true, tier: true, customerType: true, name: true, shopName: true, email: true, gstin: true, address: true, city: true, pincode: true, lat: true, lng: true, storePhotos: true },
+      }).catch(() => null);
+    }
     if (!cust) {
       return NextResponse.json(
         { error: "Your session has expired — please login again", code: "AUTH_REQUIRED" },
@@ -128,6 +142,22 @@ export async function POST(req: NextRequest) {
         { error: "Your account is awaiting admin approval — ordering opens the moment it is approved.", code: "PENDING_APPROVAL" },
         { status: 403 },
       );
+    }
+    // PROFILE COMPLETION GATE (owner rule) — approved buyers with an incomplete
+    // profile must finish it first: store location pin, store photos, identity.
+    // The same list is shown on My Account and in the cart/checkout gates.
+    if (cust.status === "APPROVED") {
+      const missing = missingProfileFields(cust);
+      if (missing.length > 0) {
+        return NextResponse.json(
+          {
+            error: `Complete your profile before ordering — missing: ${missing.map((m) => m.label).join(", ")}`,
+            code: "PROFILE_INCOMPLETE",
+            missingProfile: missing.map((m) => m.label),
+          },
+          { status: 403 },
+        );
+      }
     }
     // approved customers buy on their own slab; logged-in but not yet approved → WHOLESALE (tier2)
     const priceTier = cust.status === "APPROVED" ? cust.tier : GUEST_TIER;

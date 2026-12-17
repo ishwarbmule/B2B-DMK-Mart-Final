@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { Minus, Plus, Trash2, Package, Truck, ArrowRight, TicketPercent, CheckCircle2, Store, ReceiptText, UserCheck } from "lucide-react";
 import { useCartStore, cartTotals, formatINR, lineKey, unitPriceFor, piecesPerUnit, type UnitType } from "@/lib/store";
@@ -21,6 +22,7 @@ const UNIT_BADGE: Record<UnitType, { label: string; cls: string }> = {
 
 export function CartDrawer({ onCheckout }: { onCheckout: (couponCode: string, couponDisc: number) => void }) {
   const hydrated = useHydrated();
+  const router = useRouter();
   const items = useCartStore((s) => s.items);
   const isOpen = useCartStore((s) => s.isOpen);
   const closeCart = useCartStore((s) => s.closeCart);
@@ -259,6 +261,15 @@ export function CartDrawer({ onCheckout }: { onCheckout: (couponCode: string, co
                 onClick={() => {
                   if (bothHidden) {
                     toast.error("Pricing on request — please contact us to place this order");
+                    return;
+                  }
+                  // PROFILE GATE (owner rule) — buying opens only after the profile is
+                  // complete: identity + store location pin + store photo. My Account
+                  // shows exactly what is missing.
+                  if (customer && customer.profileComplete === false) {
+                    toast.error(`Complete your profile first — missing: ${(customer.missingProfile ?? []).join(", ")}`, { duration: 5000 });
+                    closeCart();
+                    router.push("/account");
                     return;
                   }
                   if (salespersons.length > 0 && !salesman) {

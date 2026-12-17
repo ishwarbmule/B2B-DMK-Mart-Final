@@ -10,6 +10,7 @@ import { db } from "@/lib/db";
 import { customerFromReq, isHttpsReq } from "@/lib/customer-auth";
 import { rankWarehousesForBuyer } from "@/lib/geo";
 import { parseStorePhotos } from "@/lib/cloudinary";
+import { missingProfileFields, isProfileComplete } from "@/lib/profile";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,7 @@ export async function GET(req: NextRequest) {
     mustChangePassword: boolean;
     pickupSource?: string; deliverySource?: string;
     storePhotos?: string;
+    lat?: number | null; lng?: number | null; geoSource?: string;
   };
   const ME_FIELDS = {
     id: true, name: true, shopName: true, phone: true, email: true, customerType: true,
@@ -56,7 +58,7 @@ export async function GET(req: NextRequest) {
   try {
     customer = await db.customer.findUnique({
       where: { id: customerId },
-      select: { ...ME_FIELDS, pickupSource: true, deliverySource: true, storePhotos: true },
+      select: { ...ME_FIELDS, pickupSource: true, deliverySource: true, storePhotos: true, lat: true, lng: true, geoSource: true },
     });
     pickupHidden = customer?.pickupSource === "hidden";
     deliveryHidden = customer?.deliverySource === "hidden";
@@ -65,6 +67,18 @@ export async function GET(req: NextRequest) {
     customer = await db.customer.findUnique({ where: { id: customerId }, select: ME_FIELDS });
   }
   if (!customer) return NextResponse.json({ customer: null }, { status: 401 });
+
+  // PROFILE COMPLETION — the owner rule: buyers finish their profile (store
+  // location pin + store photos + identity) before they can purchase. The
+  // cart/checkout gates and the account-page checklist read these two fields;
+  // POST /api/orders enforces the same list server-side.
+  const missingProfile = missingProfileFields({
+    name: customer.name, shopName: customer.shopName, email: customer.email,
+    gstin: customer.gstin, address: customer.address, city: customer.city,
+    pincode: customer.pincode, lat: customer.lat ?? null, lng: customer.lng ?? null,
+    storePhotos,
+  });
+  const profileComplete = isProfileComplete(customer);
 
   const warehouses = await db.warehouse.findMany({
     where: { active: true },
@@ -103,6 +117,13 @@ export async function GET(req: NextRequest) {
       deliveryHidden,
       // STORE PHOTOS — Cloudinary URLs of the buyer's shop (My Account card)
       storePhotos,
+      // STORE LOCATION PIN — present when the buyer (or admin) dropped one
+      lat: customer.lat ?? null,
+      lng: customer.lng ?? null,
+      geoSource: customer.geoSource ?? "",
+      // PROFILE GATE — missing-field labels + boolean for the buy gates
+      profileComplete,
+      missingProfile,
     },
     nearestWarehouse: nearest
       ? { id: nearest.id, name: nearest.name, city: nearest.city, address: nearest.address, phone: nearest.phone, isDefault: nearest.isDefault }
@@ -120,6 +141,11 @@ const patchSchema = z.object({
   address: z.string().max(500).optional(),
   city: z.string().max(80).optional(),
   pincode: z.string().regex(/^\d{6}$/).optional(),
+  // STORE LOCATION — the buyer can re-pin their shop ("Use my current location"
+  // on My Account). geoSource CUSTOMER marks customer-dropped pins.
+  lat: z.number().min(-90).max(90).optional(),
+  lng: z.number().min(-180).max(180).optional(),
+  geoSource: z.enum(["GPS", "MAP", "CUSTOMER"]).optional(),
 });
 
 export async function PATCH(req: NextRequest) {
@@ -140,6 +166,9 @@ export async function PATCH(req: NextRequest) {
       ...(d.address !== undefined ? { address: d.address } : {}),
       ...(d.city !== undefined ? { city: d.city } : {}),
       ...(d.pincode !== undefined ? { pincode: d.pincode } : {}),
+      ...(d.lat !== undefined && d.lng !== undefined
+        ? { lat: d.lat, lng: d.lng, geoSource: d.geoSource ?? "CUSTOMER", geoUpdatedAt: new Date() }
+        : {}),
     },
   });
   return NextResponse.json({

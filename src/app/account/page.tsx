@@ -4,7 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  AlertCircle, ArrowLeft, Building2, CheckCircle2, Eye, EyeOff, KeyRound,
+  AlertCircle, ArrowLeft, Building2, CheckCircle2, CircleAlert, Eye, EyeOff, KeyRound,
   LogOut, MapPin, Package, Pencil, ReceiptText, ShieldCheck, Truck, User,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -24,6 +24,8 @@ type Customer = {
   id: string; name: string; shopName: string; phone: string; email: string;
   customerType: string; tier: string; status: string; city: string; gstin: string; pincode?: string; address?: string;
   orders: number; totalSpent: number;
+  lat?: number | null; lng?: number | null; geoSource?: string;
+  profileComplete?: boolean; missingProfile?: string[];
 };
 
 type NearestWarehouse = { id: string; name: string; city: string; address: string; phone: string } | null;
@@ -134,6 +136,8 @@ function AccountInner() {
 
   // MY ACCOUNT store photos — saved Cloudinary URLs for the signed-in buyer
   const [storePhotos, setStorePhotos] = useState<string[]>([]);
+  // PROFILE GATE — pinning the store location from the browser GPS
+  const [pinning, setPinning] = useState(false);
 
   useEffect(() => {
     const token = getCustomerToken();
@@ -227,6 +231,36 @@ function AccountInner() {
     } finally {
       setSavingProfile(false);
     }
+  };
+
+  /* ── PROFILE GATE — drop the store-location pin via browser GPS ── */
+  const pinMyLocation = async () => {
+    if (!navigator.geolocation) return toast.error("Your browser does not support location — type your shop address instead");
+    setPinning(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const token = getCustomerToken();
+          const res = await fetch("/api/auth/me", {
+            method: "PATCH",
+            headers: { "content-type": "application/json", "x-customer-token": token ?? "" },
+            body: JSON.stringify({ lat: pos.coords.latitude, lng: pos.coords.longitude, geoSource: "GPS" }),
+          });
+          const d = await res.json();
+          if (!res.ok) throw new Error(d.error ?? "Could not save location");
+          setCustomer((c) => (c ? { ...c, lat: pos.coords.latitude, lng: pos.coords.longitude, geoSource: "GPS" } : c));
+          useCustomerSession.getState().refresh();
+          toast.success("Store location saved");
+          await loadMe(getCustomerToken() ?? "");
+        } catch (e) {
+          toast.error(e instanceof Error ? e.message : "Location save failed");
+        } finally {
+          setPinning(false);
+        }
+      },
+      () => { setPinning(false); toast.error("Location permission denied — allow location or update your address manually"); },
+      { enableHighAccuracy: true, timeout: 12000 },
+    );
   };
 
   /* ── step 1: identify account (mobile or email) ── */
@@ -439,6 +473,39 @@ function AccountInner() {
                 </div>
               )}
 
+              {/* PROFILE COMPLETION CHECKLIST — buying unlocks only when everything
+                  below is done (owner rule). Missing items link straight to the fix. */}
+              {customer.profileComplete === false && (customer.missingProfile?.length ?? 0) > 0 && (
+                <div className="rounded-2xl border-2 border-dashed border-yellow-500 bg-yellow-50 p-4">
+                  <p className="flex items-center gap-2 text-sm font-black text-gray-900">
+                    <CircleAlert className="h-4 w-4 text-yellow-600" />
+                    Complete your profile to start buying
+                  </p>
+                  <p className="mt-1 text-[11px] text-gray-600">
+                    Ordering is locked until every item below is done — it helps our team verify your business and serve you faster.
+                  </p>
+                  <ul className="mt-2.5 space-y-1.5">
+                    {customer.missingProfile!.map((label) => (
+                      <li key={label} className="flex items-center gap-2 rounded-lg bg-white px-3 py-2 text-[12px] font-semibold text-gray-800">
+                        <span className="h-2 w-2 shrink-0 rounded-full bg-red-500" />
+                        {label}
+                        {(label === "Owner name" || label === "Shop / firm name" || label === "Email address" || label === "GSTIN" || label === "Shop address" || label === "City" || label === "6-digit pincode") && (
+                          <button onClick={openProfileEditor} className="ml-auto text-[11px] font-bold text-yellow-700 hover:underline">Fix now</button>
+                        )}
+                        {label === "At least 1 store photo" && (
+                          <span className="ml-auto text-[11px] font-bold text-yellow-700">add below ↓</span>
+                        )}
+                        {label === "Store location pin" && (
+                          <button onClick={pinMyLocation} disabled={pinning} className="ml-auto text-[11px] font-bold text-yellow-700 hover:underline disabled:opacity-50">
+                            {pinning ? "Pinning…" : "Use my location"}
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
               {/* quick nav */}
               <div className="grid grid-cols-2 gap-3">
                 <Link href="/account/orders" className="group flex items-center gap-3 rounded-2xl border bg-white p-4 transition hover:border-yellow-400 hover:bg-yellow-50/40">
@@ -493,6 +560,10 @@ function AccountInner() {
                   <p className="mt-2 text-[11px] text-gray-400">
                     Saved location: {customer.city || "no city"} {customer.pincode ? `· ${customer.pincode}` : ""} —{" "}
                     <button onClick={openProfileEditor} className="font-bold text-yellow-700 hover:underline">update location</button>
+                    {" · "}
+                    <button onClick={pinMyLocation} disabled={pinning} className="font-bold text-yellow-700 hover:underline disabled:opacity-50">
+                      {pinning ? "pinning…" : "pin my shop on the map"}
+                    </button>
                   </p>
                 </div>
               </div>

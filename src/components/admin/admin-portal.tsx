@@ -8,6 +8,7 @@ import {
   Users, LogOut, Menu, X, Eye, Settings2, ChevronRight, Megaphone,
   Barcode as BarcodeIcon, BadgePercent, IndianRupee, Wallet, FileSpreadsheet,
   MapPin, BookOpen, Warehouse as WarehouseIcon, RefreshCcw,
+  MessageCircle, Database,
 } from "lucide-react";
 import { toast } from "sonner";
 import { DashboardModule, CustomersModule, PricingModule, CompanyProductsModule } from "./business-modules-1";
@@ -28,6 +29,8 @@ import { StoreMapModule } from "./store-map-module";
 import { BrochureModule } from "./brochure-module";
 import { LiveEditorModule } from "./live-editor-module";
 import { LoginPageManagement } from "./login-page-module";
+import { WaCrmModule } from "./wa-crm-module";
+import { B2bCustomersModule } from "./b2b-customers-module";
 
 type ModuleId = string;
 
@@ -72,6 +75,10 @@ const NAV: { group: string; items: { id: ModuleId; label: string; icon: React.Co
     { id: "storeMap", label: "Store Map", icon: MapPin },
     { id: "approvals", label: "Buyer Approvals", icon: Users },
     { id: "customers", label: "Customer Management", icon: Users },
+    { id: "b2bCustomers", label: "B2B Customers (ERP)", icon: Database },
+  ]},
+  { group: "WA-CRM", items: [
+    { id: "waCrm", label: "WA-CRM Inbox", icon: MessageCircle },
   ]},
   { group: "Website & System", items: [
     { id: "erpDirect", label: "ERP Sync", icon: RefreshCcw },
@@ -245,6 +252,8 @@ export function AdminPortal() {
       case "warehouses": return <WarehousesModule token={token} />;
       case "barcodes": return <BarcodeStudio token={token} />;
       case "customers": return <CustomersModule token={token} />;
+      case "b2bCustomers": return <B2bCustomersModule token={token} />;
+      case "waCrm": return <WaCrmModule token={token} />;
       case "storeMap": return <StoreMapModule token={token} />;
       case "brochure": return <BrochureModule token={token} />;
       case "salesTeam": return <SalesTeamModule token={token} />;
@@ -295,6 +304,9 @@ export function AdminPortal() {
           <p className="text-[14px] font-semibold text-white">DMK Mart <span className="hidden text-yellow-400 sm:inline">Super Admin</span></p>
         </div>
         <div className="flex items-center gap-2">
+          <button onClick={() => { setActive("waCrm"); setSidebarOpen(false); }} className="flex h-8 items-center gap-1.5 rounded-lg border border-green-600 bg-green-600/10 px-3 text-[12px] font-semibold text-green-400 transition-colors hover:bg-green-600/20">
+            <MessageCircle className="h-3.5 w-3.5" /> WA-CRM
+          </button>
           <button onClick={() => router.push("/")} className="flex h-8 items-center gap-1.5 rounded-lg border border-gray-700 px-3 text-[12px] font-medium text-gray-300 transition-colors hover:bg-gray-900">
             <Eye className="h-3.5 w-3.5" /> View store
           </button>

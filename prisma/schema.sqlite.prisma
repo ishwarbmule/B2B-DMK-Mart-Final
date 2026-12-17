@@ -190,9 +190,37 @@ model Customer {
   visibleBrands String  @default("[]")
   pickupSource  String  @default("") // "" = buyer's own tier column | tier column | "hidden"
   deliverySource String @default("") // "" = fixed delivery-rate column | tier column | "pickup" | "hidden"
+  // ERP PROVENANCE — customers imported read-only from the Hostinger ERP database.
+  erpType      String   @default("")
+  erpSyncedAt  DateTime?
+  // WhatsApp CRM inbox — conversation history (in + out) for this customer
+  waMessages   WaMessage[]
   orders       Int      @default(0)
   totalSpent   Float    @default(0)
   createdAt    DateTime @default(now())
+}
+
+// WHATSAPP CRM — every WhatsApp message the system sends or receives, so the
+// admin WA-CRM inbox shows the full conversation per customer.
+model WaMessage {
+  id          String    @id @default(cuid())
+  phone       String
+  customerId  String?
+  customer    Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  direction   String    @default("OUT") // OUT = store → customer | IN = customer → store
+  body        String
+  kind        String    @default("text") // text | template | auto | inbound
+  template    String    @default("")
+  status      String    @default("QUEUED") // SENT | FAILED | DEMO | RECEIVED | QUEUED
+  provider    String    @default("")
+  error       String?
+  waMessageId String    @default("")
+  readAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([phone])
+  @@index([customerId])
+  @@index([createdAt])
 }
 
 // ───────────────────────── ORDERS (OTP + unit-aware items) ─────────────────────────

@@ -27,6 +27,12 @@ export interface SessionCustomer {
   // cart drawer + checkout hide that fulfillment option (orders API also refuses it)
   pickupHidden?: boolean;
   deliveryHidden?: boolean;
+  // STORE LOCATION PIN + PROFILE GATE — buying is blocked until the profile
+  // (identity + store location pin + store photo) is complete (owner rule)
+  lat?: number | null;
+  lng?: number | null;
+  profileComplete?: boolean;
+  missingProfile?: string[];
 }
 
 export interface SessionWarehouse {

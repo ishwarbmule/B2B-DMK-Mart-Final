@@ -57,6 +57,47 @@ export type NotifyOptions = {
   otpCode?: string;
 };
 
+/** Persist every message the system sends into the WA-CRM inbox (WaMessage).
+ *  Fire-and-forget — a logging failure must NEVER break the actual send. */
+export async function logWaMessage(input: {
+  phone: string;
+  direction?: "OUT" | "IN";
+  body: string;
+  kind?: string; // text | template | auto | inbound
+  template?: string;
+  status?: string; // SENT | FAILED | DEMO | RECEIVED
+  provider?: string;
+  error?: string;
+  waMessageId?: string;
+}): Promise<void> {
+  try {
+    const { normalizePhone } = await import("./sms");
+    const to = normalizePhone(input.phone);
+    if (!to) return;
+    let customerId: string | null = null;
+    try {
+      const cust = await db.customer.findFirst({ where: { phone: to }, select: { id: true } });
+      customerId = cust?.id ?? null;
+    } catch { /* link is best-effort */ }
+    await db.waMessage.create({
+      data: {
+        phone: to,
+        customerId,
+        direction: input.direction ?? "OUT",
+        body: input.body.slice(0, 4000),
+        kind: input.kind ?? "text",
+        template: input.template ?? "",
+        status: input.status ?? "SENT",
+        provider: input.provider ?? "",
+        error: input.error ?? null,
+        waMessageId: input.waMessageId ?? "",
+      },
+    });
+  } catch (e) {
+    console.warn("[WA-CRM] message log failed:", e instanceof Error ? e.message : e);
+  }
+}
+
 export async function getWhatsAppConfig(): Promise<WaConfig> {
   const rows = await db.setting.findMany({
     where: { key: { in: ["wa_enabled", "wa_provider", "wa_token", "wa_base_url", "wa_phone_number_id", "wa_instance", "wa_otp_template", "wa_order_template", "wa_status_template", "wa_language", "wa_otp_button"] } },
@@ -228,6 +269,17 @@ export async function notifyCustomer(phone: string, text: string, opts: NotifyOp
     // Template rejected (missing/unapproved/wrong param count) → last try: free-form text (works in service window).
     if (!wa.ok && useMetaTemplate) wa = await sendWhatsAppWith(cfg, phone, text);
 
+    // WA-CRM inbox history — every automatic notification is logged (fire-and-forget).
+    void logWaMessage({
+      phone,
+      body: text,
+      kind: opts.useOtpTemplate ? "auto" : templateName ? "auto" : "text",
+      template: templateName ?? "",
+      status: wa.ok ? (wa.demo ? "DEMO" : "SENT") : "FAILED",
+      provider: wa.provider,
+      error: wa.error,
+    });
+
     if (wa.ok) return wa;
     console.warn(`[WA] delivery failed (${wa.error}) — falling back to SMS`);
   }
@@ -237,12 +289,14 @@ export async function notifyCustomer(phone: string, text: string, opts: NotifyOp
     const smsCfg = await getSmsConfig();
     if (smsCfg.enabled) {
       const sms = await sendSms(phone, text);
+      void logWaMessage({ phone, body: text, kind: "auto", template: templateName ?? "", status: sms.ok ? (sms.demo ? "DEMO" : "SENT") : "FAILED", provider: `SMS:${sms.provider}`, error: sms.error });
       return { ok: sms.ok, demo: sms.demo, channel: "SMS", provider: sms.provider, error: sms.error };
     }
   } catch { /* fall through to demo */ }
 
   const to = normalizePhone(phone);
   if (to) console.log(`[NOTIFY:DEMO] +91${to} ← ${text}`);
+  void logWaMessage({ phone, body: text, kind: "auto", template: templateName ?? "", status: "DEMO", provider: "OFF" });
   return { ok: true, demo: true, channel: "DEMO", provider: "OFF" };
 }
 

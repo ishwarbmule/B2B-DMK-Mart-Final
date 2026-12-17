@@ -520,7 +520,12 @@ export function CustomersModule({ token }: { token: string }) {
               <Fragment key={String(c.id)}>
               <tr className="border-t hover:bg-gray-50/60">
                 <td className="px-3 py-2.5">
-                  <p className="font-bold">{String(c.shopName || c.name)}</p>
+                  <p className="flex items-center gap-1.5 font-bold">
+                    {String(c.shopName || c.name)}
+                    {String(c.source) === "ERP" && (
+                      <span className="rounded bg-black px-1.5 py-0.5 text-[9px] font-bold text-yellow-400">ERP</span>
+                    )}
+                  </p>
                   <p className="text-[10px] text-gray-400">{String(c.city || "—")}</p>
                 </td>
                 <td className="px-3 py-2.5">

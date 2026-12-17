@@ -13,6 +13,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 import { AlertTriangle, BadgeCheck, CheckCircle2, KeyRound, MapPin, MessageCircle, Store, Truck } from "lucide-react";
 import { toast } from "sonner";
@@ -37,6 +38,7 @@ type Step = "gate" | "mode" | "address" | "pay" | "done";
 
 export function CheckoutDialog({ open, onOpenChange, couponCode = "", couponDisc = 0 }: Props) {
   const hydrated = useHydrated();
+  const router = useRouter();
   const items = useCartStore((s) => s.items);
   const clearCart = useCartStore((s) => s.clearCart);
   const cartFulfillment = useCartStore((s) => s.fulfillment);
@@ -167,6 +169,14 @@ export function CheckoutDialog({ open, onOpenChange, couponCode = "", couponDisc
       });
       const data = await res.json();
       if (!res.ok) {
+        // PROFILE GATE — the server refuses orders until the profile is complete;
+        // send the buyer to My Account where the checklist shows what's missing.
+        if (data.code === "PROFILE_INCOMPLETE") {
+          toast.error("Complete your profile first — My Account shows exactly what is missing", { duration: 5000 });
+          onOpenChange(false);
+          router.push("/account");
+          return;
+        }
         toast.error(data.error || "Failed to place order");
         return;
       }
