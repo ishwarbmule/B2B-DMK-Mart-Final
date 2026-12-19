@@ -1,0 +1,17 @@
+# fast-anything configuration — DMK Mart B2B storefront engines
+# Workload: deterministic storefront benchmark (pricing + warehouse ranking).
+# Checks:   the pricing-engine behavioral oracle (54 recorded edge cases +
+#           seeded property sweep) must stay green for a patch to qualify.
+
+[[workload]]
+name = "storefront-bench"
+run = ["node", "scripts/bench-storefront.ts"]
+warmup = 1
+timeout = "120s"
+
+[checks]
+test = ["node", "scripts/check-pricing-engine.ts"]
+
+[proof]
+runs = 9
+min_gain = "3%"
