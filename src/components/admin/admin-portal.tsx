@@ -3,33 +3,59 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import {
   LayoutDashboard, Globe, Package, Building2, ShoppingCart,
   Users, LogOut, Menu, X, Eye, Settings2, ChevronRight, Megaphone,
   Barcode as BarcodeIcon, BadgePercent, IndianRupee, Wallet, FileSpreadsheet,
   MapPin, BookOpen, Warehouse as WarehouseIcon, RefreshCcw,
-  Database, QrCode,
+  Database, QrCode, Loader2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { DashboardModule, CustomersModule, PricingModule, CompanyProductsModule } from "./business-modules-1";
-import { FinancialModule, ReportsModule, WebsiteModule, HomeEditorModule } from "./business-modules-2";
-import { ProductsModule } from "./products-module";
-import { OrdersModule } from "./orders-module";
-import { ApprovalsModule } from "./approvals-module";
-import { WarehouseStockModule } from "./warehouse-stock-module";
-import { WarehousesModule } from "./warehouses-module";
-import { SettingsModule } from "./settings-module";
-import { BrandsModule } from "./brands-module";
-import { ErpDirectModule } from "./erp-direct-module";
-import { BarcodeStudio } from "./barcode-studio";
-import { CrudModule } from "./ui-bits";
+
+/* ── lazy admin modules ──────────────────────────────────────────────────────
+ * Every module used to ship in the admin bundle at once (22 eager imports —
+ * the WHOLE portal JS loaded before the dashboard could paint). Only ONE
+ * module renders at a time (the switch below), so each is now a lazy chunk:
+ * the dashboard paints after the shell alone, and a module's code loads the
+ * first time it is opened. Same components, same props — zero behavior change. */
+const moduleLoading = () => (
+  <div className="flex items-center gap-2 p-10 text-sm text-gray-400">
+    <Loader2 className="h-4 w-4 animate-spin" /> Loading module…
+  </div>
+);
+/* eslint-disable @typescript-eslint/no-explicit-any — modules keep their real
+ * prop types at their (unchanged) call sites; the lazy wrapper only delays
+ * the chunk load. */
+const lazyAdmin = (loader: () => Promise<any>): React.ComponentType<any> =>
+  dynamic(loader, { loading: moduleLoading, ssr: false }) as React.ComponentType<any>;
+
+const DashboardModule = lazyAdmin(() => import("./business-modules-1").then((m) => m.DashboardModule));
+const CustomersModule = lazyAdmin(() => import("./business-modules-1").then((m) => m.CustomersModule));
+const PricingModule = lazyAdmin(() => import("./business-modules-1").then((m) => m.PricingModule));
+const CompanyProductsModule = lazyAdmin(() => import("./business-modules-1").then((m) => m.CompanyProductsModule));
+const FinancialModule = lazyAdmin(() => import("./business-modules-2").then((m) => m.FinancialModule));
+const ReportsModule = lazyAdmin(() => import("./business-modules-2").then((m) => m.ReportsModule));
+const WebsiteModule = lazyAdmin(() => import("./business-modules-2").then((m) => m.WebsiteModule));
+const HomeEditorModule = lazyAdmin(() => import("./business-modules-2").then((m) => m.HomeEditorModule));
+const ProductsModule = lazyAdmin(() => import("./products-module"));
+const OrdersModule = lazyAdmin(() => import("./orders-module"));
+const ApprovalsModule = lazyAdmin(() => import("./approvals-module"));
+const WarehouseStockModule = lazyAdmin(() => import("./warehouse-stock-module"));
+const WarehousesModule = lazyAdmin(() => import("./warehouses-module"));
+const SettingsModule = lazyAdmin(() => import("./settings-module"));
+const BrandsModule = lazyAdmin(() => import("./brands-module"));
+const ErpDirectModule = lazyAdmin(() => import("./erp-direct-module"));
+const BarcodeStudio = lazyAdmin(() => import("./barcode-studio"));
+const SalesTeamModule = lazyAdmin(() => import("./staff-modules").then((m) => m.SalesTeamModule));
+const WarehouseManagersModule = lazyAdmin(() => import("./staff-modules").then((m) => m.WarehouseManagersModule));
+const StoreMapModule = lazyAdmin(() => import("./store-map-module"));
+const BrochureModule = lazyAdmin(() => import("./brochure-module"));
+const LiveEditorModule = lazyAdmin(() => import("./live-editor-module"));
+const LoginPageManagement = lazyAdmin(() => import("./login-page-module"));
+const B2bCustomersModule = lazyAdmin(() => import("./b2b-customers-module"));
+const CrudModule = lazyAdmin(() => import("./ui-bits").then((m) => m.CrudModule));
 import { CONFIGS } from "./crud-configs";
-import { SalesTeamModule, WarehouseManagersModule } from "./staff-modules";
-import { StoreMapModule } from "./store-map-module";
-import { BrochureModule } from "./brochure-module";
-import { LiveEditorModule } from "./live-editor-module";
-import { LoginPageManagement } from "./login-page-module";
-import { B2bCustomersModule } from "./b2b-customers-module";
 
 type ModuleId = string;
 

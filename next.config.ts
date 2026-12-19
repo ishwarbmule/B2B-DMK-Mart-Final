@@ -20,6 +20,12 @@ const nextConfig: NextConfig = {
   // breaks when bundled. Marking them external keeps require() at runtime against
   // the traced node_modules copied into .next/standalone (Hostinger-safe).
   serverExternalPackages: ["@whiskeysockets/baileys", "pino"],
+  // faster client bundles: barrel-file packages (lucide-react is imported in
+  // 96 files) are transformed to per-icon imports at compile time — smaller
+  // chunks, quicker dev refresh, no runtime behavior change.
+  experimental: {
+    optimizePackageImports: ["lucide-react", "date-fns"],
+  },
   // pdfmake (brochure PDF engine) is BUNDLED into the route on purpose: with it
   // marked external the serverless lambda needed file-traced node_modules +
   // font assets, which silently go missing on Vercel and 500 every request.

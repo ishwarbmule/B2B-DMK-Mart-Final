@@ -22,20 +22,37 @@ import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-cont
 import { AppProvider, useApp, cartCount } from "./src/store/app";
 import { C } from "./src/components/ui";
 import { useSplashGate, SplashScreen } from "./src/screens/Splash";
-import { LoginScreen } from "./src/screens/Login";
-import { ChangePasswordScreen } from "./src/screens/ChangePassword";
-import { WarehouseSelectScreen } from "./src/screens/WarehouseSelect";
-import { HomeScreen } from "./src/screens/Home";
-import { ProductListScreen } from "./src/screens/ProductList";
-import { ProductDetailScreen } from "./src/screens/ProductDetail";
-import { CartScreen } from "./src/screens/Cart";
-import { CheckoutScreen } from "./src/screens/Checkout";
-import { OrderSuccessScreen } from "./src/screens/OrderSuccess";
-import { OrdersScreen } from "./src/screens/Orders";
-import { AccountScreen } from "./src/screens/Account";
-import { EditProfileScreen } from "./src/screens/EditProfile";
-import { CompaniesScreen } from "./src/screens/Companies";
-import { ReadyToDispatchScreen } from "./src/screens/ReadyToDispatch";
+
+/* ── cold-start screen loading (APK/iOS faster launch) ────────────────────────
+ * Every screen used to be imported eagerly, so the WHOLE app (4,000 lines of
+ * screens + their deps) was parsed and evaluated BEFORE the splash could
+ * paint. Screens are navigation targets — only the one being visited needs to
+ * evaluate, and only when it is first shown. Each is now a lazy require that
+ * runs on first render (the RN-recommended inline-require pattern; the module
+ * is evaluated once and cached for every later visit). Splash stays eager —
+ * it IS the first paint. Same components, same props, zero behavior change. */
+function lazyScreen(load: () => Record<string, React.ComponentType<Record<string, unknown>>>, exportName: string): React.ComponentType<Record<string, unknown>> {
+  let Comp: React.ComponentType<Record<string, unknown>> | null = null;
+  return function LazyScreen(props: Record<string, unknown>) {
+    if (!Comp) Comp = load()[exportName];
+    const Screen = Comp;
+    return <Screen {...props} />;
+  };
+}
+const LoginScreen = lazyScreen(() => require("./src/screens/Login"), "LoginScreen");
+const ChangePasswordScreen = lazyScreen(() => require("./src/screens/ChangePassword"), "ChangePasswordScreen");
+const WarehouseSelectScreen = lazyScreen(() => require("./src/screens/WarehouseSelect"), "WarehouseSelectScreen");
+const HomeScreen = lazyScreen(() => require("./src/screens/Home"), "HomeScreen");
+const ProductListScreen = lazyScreen(() => require("./src/screens/ProductList"), "ProductListScreen");
+const ProductDetailScreen = lazyScreen(() => require("./src/screens/ProductDetail"), "ProductDetailScreen");
+const CartScreen = lazyScreen(() => require("./src/screens/Cart"), "CartScreen");
+const CheckoutScreen = lazyScreen(() => require("./src/screens/Checkout"), "CheckoutScreen");
+const OrderSuccessScreen = lazyScreen(() => require("./src/screens/OrderSuccess"), "OrderSuccessScreen");
+const OrdersScreen = lazyScreen(() => require("./src/screens/Orders"), "OrdersScreen");
+const AccountScreen = lazyScreen(() => require("./src/screens/Account"), "AccountScreen");
+const EditProfileScreen = lazyScreen(() => require("./src/screens/EditProfile"), "EditProfileScreen");
+const CompaniesScreen = lazyScreen(() => require("./src/screens/Companies"), "CompaniesScreen");
+const ReadyToDispatchScreen = lazyScreen(() => require("./src/screens/ReadyToDispatch"), "ReadyToDispatchScreen");
 
 const Stack = createNativeStackNavigator();
 const Tabs = createBottomTabNavigator();

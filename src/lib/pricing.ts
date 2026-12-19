@@ -34,14 +34,45 @@ export type Fulfillment = "PICKUP" | "DELIVERY";
 /** per-city price override stored on Product.locationPrices (JSON string) */
 export interface LocationPrice { dealerPrice?: number; mrp?: number; deliveryRate?: number }
 
+/* locationPrices strings repeat across product rows and visitor requests — the
+ * storefront used to JSON.parse the SAME string up to thousands of times per
+ * page (fast-anything profile: 66% of storefront CPU, 2.88M calls in the
+ * benchmark). The parsed map is a pure function of the string, so a bounded
+ * memo returns byte-identical results while parsing each distinct string once.
+ * Bounded at 4096 entries with a wholesale clear — no unbounded growth; the
+ * memoized map is never handed to callers (this function returns a fresh `out`
+ * object), so nothing can mutate the cache. */
+const locPriceParseMemo = new Map<string, Record<string, LocationPrice> | null>();
+const LOC_PRICE_MEMO_MAX = 4096;
+
+function parseLocPriceMap(locationPrices: string): Record<string, LocationPrice> | null {
+  const memoed = locPriceParseMemo.get(locationPrices);
+  if (memoed !== undefined) return memoed;
+  let parsed: Record<string, LocationPrice> | null = null;
+  const map = JSON.parse(locationPrices) as Record<string, LocationPrice>;
+  if (map && typeof map === "object") parsed = map;
+  if (locPriceParseMemo.size >= LOC_PRICE_MEMO_MAX) locPriceParseMemo.clear();
+  locPriceParseMemo.set(locationPrices, parsed);
+  return parsed;
+}
+
 /** Parse a product's locationPrices JSON and return the override for a city/town
  *  (case-insensitive). Undefined = no override for that location. */
 export function locationPriceFor(locationPrices: string | null | undefined, city?: string | null): LocationPrice | undefined {
   if (!locationPrices || !city) return undefined;
   try {
-    const map = JSON.parse(locationPrices) as Record<string, LocationPrice>;
-    if (!map || typeof map !== "object") return undefined;
-    const hit = map[city] ?? map[Object.keys(map).find((k) => k.toLowerCase() === city.trim().toLowerCase()) ?? ""];
+    const map = parseLocPriceMap(locationPrices);
+    if (!map) return undefined;
+    // profiled hot spot: the case-insensitive sweep used to recompute
+    // city.trim().toLowerCase() for EVERY key and even ran when the direct key
+    // already matched. Hoisted: one lowercase city, computed only when the
+    // direct hit misses. `== null` mirrors `??` exactly (null and undefined
+    // both fall through) — behavior locked by scripts/check-pricing-engine.ts.
+    let hit = map[city];
+    if (hit == null) {
+      const want = city.trim().toLowerCase();
+      hit = map[Object.keys(map).find((k) => k.toLowerCase() === want) ?? ""];
+    }
     if (!hit || typeof hit !== "object") return undefined;
     const out: LocationPrice = {};
     if (typeof hit.dealerPrice === "number" && hit.dealerPrice > 0) out.dealerPrice = hit.dealerPrice;

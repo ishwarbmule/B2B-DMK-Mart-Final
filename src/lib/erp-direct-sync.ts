@@ -36,7 +36,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { getSetting, setSetting, logSyncEvent } from "@/lib/settings";
 import { applyAutoDispatchBySkus } from "@/lib/stock-rules";
-import { assertIdentifier, assertReadOnly, describeErpTable, erpPool, erpQuery, fetchErpPage } from "@/lib/erp-mysql";
+import { assertIdentifier, assertReadOnly, describeErpTable, erpQuery, erpQueryRows, fetchErpPage } from "@/lib/erp-mysql";
 import { isExcludedSku, isExcludedCompany } from "@/lib/erp-sync-exclusions";
 
 // ───────── mapping types + storage ─────────
@@ -1078,7 +1078,6 @@ export async function fetchStockJoined(
   sm: StockMapping,
   opts?: { scoped?: boolean; limit?: number; offset?: number; searchCol?: string; search?: string; whCode?: string },
 ): Promise<Record<string, unknown>[]> {
-  const p = await erpPool();
   const sel: string[] = [];
   for (const c of [...new Set([sm.qtyCol, ...(sm.columns || [])].filter(Boolean) as string[])]) {
     assertIdentifier(c);
@@ -1134,7 +1133,8 @@ export async function fetchStockJoined(
   const offset = Math.max(0, Math.round(Number(opts?.offset) || 0));
   sql += ` LIMIT ${limit}${offset ? ` OFFSET ${offset}` : ""}`;
   assertReadOnly(sql);
-  const [rows] = await p.query(sql, params);
+  // same 502/504 defence as every other ERP read: deadline + fresh-connection retry
+  const rows = await erpQueryRows(sql, params, "joined stock page");
   return rows as Record<string, unknown>[];
 }
 

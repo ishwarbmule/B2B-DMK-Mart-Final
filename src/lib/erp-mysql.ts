@@ -72,6 +72,14 @@ export async function erpPool(): Promise<mysql.Pool> {
     connectTimeout: 15000,
     multipleStatements: false, // hard block stacked statements
     dateStrings: false,
+    // 502/504 lesson: shared MySQL + NAT firewalls silently kill idle sockets,
+    // so a stale pooled connection hangs until the proxy gives up. TCP keepalive
+    // keeps sockets alive through the firewall; short idle expiry drops them
+    // here instead of handing dead connections to the next admin request.
+    enableKeepAlive: true,
+    keepAliveInitialDelay: 10000,
+    maxIdle: 2,
+    idleTimeout: 60000,
   });
   poolKey = key;
   return pool;
@@ -81,6 +89,60 @@ export async function closeErpPool(): Promise<void> {
   if (pool) await pool.end().catch(() => { /* ignore */ });
   pool = null;
   poolKey = "";
+}
+
+// ───────── 502/504 defence: per-query deadline + one transient retry ─────────
+
+/** One ERP round-trip must NEVER outlive the proxy timeout — hanging here is
+ *  what turned into 502/504 in the ERP sync section. 20s covers the slowest
+ *  shared-MySQL page query with margin to answer the admin panel cleanly. */
+const QUERY_DEADLINE_MS = 20_000;
+
+/** Errors that mean the CONNECTION (not the SQL) went bad — a fresh connection
+ *  retry succeeds. Includes the idle-killed socket and the Hostinger
+ *  max-user-connections blip. */
+const TRANSIENT_RE =
+  /ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|EAI_AGAIN|PROTOCOL_CONNECTION_LOST|PROTOCOL_SEQUENCE_TIMEOUT|ER_CON_COUNT_ERROR|ER_MAX_USER_CONNECTION|ER_HOST_NOT_FOUND|ER_BAD_DB_ERROR_NO_SUCH/i;
+
+async function withDeadline<T>(p: Promise<T>, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<never>((_, rej) => {
+        timer = setTimeout(() => rej(new Error(`ERP query timed out after ${QUERY_DEADLINE_MS / 1000}s (${what})`)), QUERY_DEADLINE_MS);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Deadline + single transient retry. Used by every helper below (and directly
+ *  by the sync engine). The retry re-dials a FRESH connection, which is exactly
+ *  what survives the shared-host idle-kill between admin clicks. Returns the
+ *  raw mysql2 tuple `[rows, fields]` like pool.query does. T is inferred from
+ *  the query callback (e.g. `mysql.RowDataPacket[]`). */
+export async function erpQueryRetry<T>(
+  run: (pool: mysql.Pool) => Promise<[T, unknown]>,
+  what: string,
+): Promise<[T, unknown]> {
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      return await withDeadline(erpPool().then((p) => run(p)), what);
+    } catch (e) {
+      lastErr = e;
+      await closeErpPool(); // hung/dead socket — rebuild the pool before retrying
+      const msg = e instanceof Error ? e.message : String(e);
+      if (attempt === 1 && TRANSIENT_RE.test(msg)) {
+        await new Promise((r) => setTimeout(r, 1200));
+        continue;
+      }
+      throw e;
+    }
+  }
+  throw lastErr; // unreachable — keeps TS happy
 }
 
 // ───────── read-only enforcement ─────────
@@ -133,10 +195,13 @@ export async function testErpConnection(): Promise<ErpStatus> {
   try {
     const conn = await erpConn();
     if (!conn) return { configured: false, connected: false, error: "No credentials saved" };
-    const p = await erpPool();
-    const [vRows] = await p.query<mysql.RowDataPacket[]>("SELECT VERSION() AS v");
-    const [tRows] = await p.query<mysql.RowDataPacket[]>(
-      "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE()"
+    const [vRows] = await erpQueryRetry<mysql.RowDataPacket[]>(
+      (p) => p.query<mysql.RowDataPacket[]>("SELECT VERSION() AS v"), "connection probe",
+    );
+    const [tRows] = await erpQueryRetry<mysql.RowDataPacket[]>(
+      (p) => p.query<mysql.RowDataPacket[]>(
+        "SELECT COUNT(*) AS n FROM information_schema.tables WHERE table_schema = DATABASE()"
+      ), "table count",
     );
     return {
       configured: true,
@@ -152,26 +217,29 @@ export async function testErpConnection(): Promise<ErpStatus> {
 }
 
 export async function listErpTables(): Promise<{ name: string; rows: number | null }[]> {
-  const p = await erpPool();
   // NOTE: alias must NOT be `rows` — reserved keyword in MariaDB (Hostinger ERP runs MariaDB).
-  const [rows] = await p.query<mysql.RowDataPacket[]>(
-    `SELECT table_name AS name, table_rows AS row_count FROM information_schema.tables
-     WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY table_name`
+  const [rows] = await erpQueryRetry<mysql.RowDataPacket[]>(
+    (p) => p.query<mysql.RowDataPacket[]>(
+      `SELECT table_name AS name, table_rows AS row_count FROM information_schema.tables
+       WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE' ORDER BY table_name`
+    ), "table list",
   );
   return rows.map((r) => ({ name: String(r.name), rows: r.row_count === null ? null : Number(r.row_count) }));
 }
 
 export async function describeErpTable(table: string): Promise<{ field: string; type: string; null: string; key: string }[]> {
   const t = assertIdentifier(table);
-  const p = await erpPool();
-  const [rows] = await p.query<mysql.RowDataPacket[]>("DESCRIBE `" + t + "`");
+  const [rows] = await erpQueryRetry<mysql.RowDataPacket[]>(
+    (p) => p.query<mysql.RowDataPacket[]>("DESCRIBE `" + t + "`"), `describe ${t}`,
+  );
   return rows.map((r) => ({ field: String(r.Field), type: String(r.Type), null: String(r.Null), key: String(r.Key ?? "") }));
 }
 
 export async function countErpTable(table: string): Promise<number> {
   const t = assertIdentifier(table);
-  const p = await erpPool();
-  const [rows] = await p.query<mysql.RowDataPacket[]>(`SELECT COUNT(*) AS n FROM \`${t}\``);
+  const [rows] = await erpQueryRetry<mysql.RowDataPacket[]>(
+    (p) => p.query<mysql.RowDataPacket[]>(`SELECT COUNT(*) AS n FROM \`${t}\``), `count ${t}`,
+  );
   return Number(rows[0]?.n ?? 0);
 }
 
@@ -182,8 +250,19 @@ export async function countErpTable(table: string): Promise<number> {
  */
 export async function erpQuery(sql: string, params: unknown[] = []): Promise<Record<string, unknown>[]> {
   assertReadOnly(sql);
-  const p = await erpPool();
-  const [rows] = await p.query<mysql.RowDataPacket[]>(sql, params);
+  const [rows] = await erpQueryRetry<mysql.RowDataPacket[]>(
+    (p) => p.query<mysql.RowDataPacket[]>(sql, params), sql.slice(0, 40),
+  );
+  return rows as unknown as Record<string, unknown>[];
+}
+
+/** Rows-only deadline+retry runner for arbitrary read-only statements built by
+ *  the sync engine (no read-only assert here — callers assert before calling).
+ *  Lives beside erpQueryRetry so engine files never import mysql2 directly. */
+export async function erpQueryRows(sql: string, params: unknown[] = [], what = "query"): Promise<Record<string, unknown>[]> {
+  const [rows] = await erpQueryRetry<mysql.RowDataPacket[]>(
+    (p) => p.query<mysql.RowDataPacket[]>(sql, params), what,
+  );
   return rows as unknown as Record<string, unknown>[];
 }
 
@@ -199,7 +278,6 @@ export async function fetchErpPage(
 ): Promise<Record<string, unknown>[]> {
   const t = assertIdentifier(table);
   const cols = columns.length ? columns.map(assertIdentifier) : ["*"];
-  const p = await erpPool();
   const limit = Math.min(Math.max(1, opts.limit ?? 200), 1000);
   const offset = Math.max(0, opts.offset ?? 0);
   const colList = cols.includes("*") ? "*" : cols.map((c) => "`" + c + "`").join(", ");
@@ -224,6 +302,8 @@ export async function fetchErpPage(
     if (opts.orderByTiebreak) sql += `, \`${assertIdentifier(opts.orderByTiebreak)}\``;
   }
   sql += ` LIMIT ${limit} OFFSET ${offset}`;
-  const [rows] = await p.query<mysql.RowDataPacket[]>(sql, params);
+  const [rows] = await erpQueryRetry<mysql.RowDataPacket[]>(
+    (p) => p.query<mysql.RowDataPacket[]>(sql, params), `page ${t}@${offset}`,
+  );
   return rows as unknown as Record<string, unknown>[];
 }

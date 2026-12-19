@@ -56,8 +56,12 @@ react {
 
 /**
  * Set this to true to Run Proguard on Release builds to minify the Java bytecode.
+ * ON (faster/smaller APK): R8 shrinks + optimizes the dex — with Hermes the JS
+ * bytecode is unaffected, and every native library here (image-picker,
+ * safe-area-context, screens, async-storage) ships its own consumer R8 rules,
+ * so the shrink is safe. Flip back to false if a release build ever misbehaves.
  */
-def enableProguardInReleaseBuilds = false
+def enableProguardInReleaseBuilds = true
 
 /**
  * The preferred build flavor of JavaScriptCore (JSC)
@@ -115,6 +119,7 @@ android {
         release {
             signingConfig keystorePropertiesFile.exists() ? signingConfigs.release : signingConfigs.debug
             minifyEnabled enableProguardInReleaseBuilds
+            shrinkResources enableProguardInReleaseBuilds // drop unused resources from the APK (needs minify on)
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
     }

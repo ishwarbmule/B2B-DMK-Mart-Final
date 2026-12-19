@@ -157,18 +157,47 @@ export function ImageField({ value, onChange, token, aspect, folder }: { value: 
   );
 }
 
-/** Build the admin API caller. NOT exported — use api() which caches per token. */
+/** Build the admin API caller. NOT exported — use api() which caches per token.
+ *
+ *  502/503/504 are GATEWAY blips (the reverse proxy in front of the node server,
+ *  or the shared ERP MySQL connection between clicks) — they are retried twice
+ *  with a short backoff before the caller ever sees an error. A stuck upstream
+ *  returns fast (the ERP layer now has its own 20s deadline), so the retries
+ *  never stack into a second timeout wall. */
+const GATEWAY_RETRY_STATUS = new Set([502, 503, 504]);
+
 function makeApi(token: string) {
-  return async (path: string, init?: RequestInit) => {
+  return async (path: string, init?: RequestInit): Promise<any> => {
     // multipart (FormData) must NOT carry the json content-type — the browser
     // needs to set its own boundary header for uploads (ERP order PDFs)
     const isForm = typeof FormData !== "undefined" && init?.body instanceof FormData;
-    const res = await fetch(path, {
-      ...init,
-      headers: { authorization: `Bearer ${token}`, ...(isForm ? {} : { "content-type": "application/json" }), ...(init?.headers || {}) },
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    const headers = { authorization: `Bearer ${token}`, ...(isForm ? {} : { "content-type": "application/json" }), ...(init?.headers || {}) };
+    let res: Response | null = null;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        res = await fetch(path, { ...init, headers });
+      } catch {
+        // network-level failure (offline moment, DNS hiccup) — back off and retry
+        if (attempt < 3) { await new Promise((r) => setTimeout(r, attempt * 1200)); continue; }
+        throw new Error("Network error — check the connection and try again");
+      }
+      if (res.ok) break;
+      if (GATEWAY_RETRY_STATUS.has(res.status) && attempt < 3) {
+        await new Promise((r) => setTimeout(r, attempt * 1200)); // 1.2s, then 2.4s
+        continue;
+      }
+      break;
+    }
+    const data = await (res as Response).json().catch(() => ({}));
+    if (!(res as Response).ok) {
+      const status = (res as Response).status;
+      const base = data.error || `Request failed (${status})`;
+      throw new Error(
+        status === 504 ? `Server timed out (${base.slice(0, 120)}) — click again; it usually recovers`
+        : status === 502 || status === 503 ? `Server busy right now — click again in a moment`
+        : base,
+      );
+    }
     return data;
   };
 }

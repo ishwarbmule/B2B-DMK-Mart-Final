@@ -115,3 +115,6 @@ scripts/probe-erp-2026-11-07.ts
 scripts/probe-erp.ts
 scripts/save-erp-creds.js
 scripts/customer-master-rows.json
+
+# local-only archive of removed code (never push to git)
+bin/
