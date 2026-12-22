@@ -27,6 +27,10 @@ const moduleLoading = () => (
 /* eslint-disable @typescript-eslint/no-explicit-any — modules keep their real
  * prop types at their (unchanged) call sites; the lazy wrapper only delays
  * the chunk load. */
+/* The loader MUST resolve to the COMPONENT (`.then((m) => m.ExportName)`), never
+ * to the module namespace: these files have named exports only, and React #306
+ * ("Element type is invalid … got: object Module") crashes the whole portal.
+ * This is exactly the ERP Sync client-side exception of Dec 2026. */
 const lazyAdmin = (loader: () => Promise<any>): React.ComponentType<any> =>
   dynamic(loader, { loading: moduleLoading, ssr: false }) as React.ComponentType<any>;
 
@@ -38,22 +42,22 @@ const FinancialModule = lazyAdmin(() => import("./business-modules-2").then((m) 
 const ReportsModule = lazyAdmin(() => import("./business-modules-2").then((m) => m.ReportsModule));
 const WebsiteModule = lazyAdmin(() => import("./business-modules-2").then((m) => m.WebsiteModule));
 const HomeEditorModule = lazyAdmin(() => import("./business-modules-2").then((m) => m.HomeEditorModule));
-const ProductsModule = lazyAdmin(() => import("./products-module"));
-const OrdersModule = lazyAdmin(() => import("./orders-module"));
-const ApprovalsModule = lazyAdmin(() => import("./approvals-module"));
-const WarehouseStockModule = lazyAdmin(() => import("./warehouse-stock-module"));
-const WarehousesModule = lazyAdmin(() => import("./warehouses-module"));
-const SettingsModule = lazyAdmin(() => import("./settings-module"));
-const BrandsModule = lazyAdmin(() => import("./brands-module"));
-const ErpDirectModule = lazyAdmin(() => import("./erp-direct-module"));
-const BarcodeStudio = lazyAdmin(() => import("./barcode-studio"));
+const ProductsModule = lazyAdmin(() => import("./products-module").then((m) => m.ProductsModule));
+const OrdersModule = lazyAdmin(() => import("./orders-module").then((m) => m.OrdersModule));
+const ApprovalsModule = lazyAdmin(() => import("./approvals-module").then((m) => m.ApprovalsModule));
+const WarehouseStockModule = lazyAdmin(() => import("./warehouse-stock-module").then((m) => m.WarehouseStockModule));
+const WarehousesModule = lazyAdmin(() => import("./warehouses-module").then((m) => m.WarehousesModule));
+const SettingsModule = lazyAdmin(() => import("./settings-module").then((m) => m.SettingsModule));
+const BrandsModule = lazyAdmin(() => import("./brands-module").then((m) => m.BrandsModule));
+const ErpDirectModule = lazyAdmin(() => import("./erp-direct-module").then((m) => m.ErpDirectModule));
+const BarcodeStudio = lazyAdmin(() => import("./barcode-studio").then((m) => m.BarcodeStudio));
 const SalesTeamModule = lazyAdmin(() => import("./staff-modules").then((m) => m.SalesTeamModule));
 const WarehouseManagersModule = lazyAdmin(() => import("./staff-modules").then((m) => m.WarehouseManagersModule));
-const StoreMapModule = lazyAdmin(() => import("./store-map-module"));
-const BrochureModule = lazyAdmin(() => import("./brochure-module"));
-const LiveEditorModule = lazyAdmin(() => import("./live-editor-module"));
-const LoginPageManagement = lazyAdmin(() => import("./login-page-module"));
-const B2bCustomersModule = lazyAdmin(() => import("./b2b-customers-module"));
+const StoreMapModule = lazyAdmin(() => import("./store-map-module").then((m) => m.StoreMapModule));
+const BrochureModule = lazyAdmin(() => import("./brochure-module").then((m) => m.BrochureModule));
+const LiveEditorModule = lazyAdmin(() => import("./live-editor-module").then((m) => m.LiveEditorModule));
+const LoginPageManagement = lazyAdmin(() => import("./login-page-module").then((m) => m.LoginPageManagement));
+const B2bCustomersModule = lazyAdmin(() => import("./b2b-customers-module").then((m) => m.B2bCustomersModule));
 const CrudModule = lazyAdmin(() => import("./ui-bits").then((m) => m.CrudModule));
 import { CONFIGS } from "./crud-configs";
 
