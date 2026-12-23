@@ -196,6 +196,9 @@ model Customer {
   // JSON array of Brand ids (Prisma relation avoided on purpose: it's a filter list,
   // not ownership). "[]" = no restriction — the customer sees EVERY brand.
   visibleBrands      String    @default("[]")
+  // TRIP CAMPAIGNS — customer may opt out of WhatsApp trip-dispatch alerts (admin toggles,
+  // or the customer replies STOP). The QR device is still used for OTPs/order updates.
+  whatsappOptOut     Boolean   @default(false)
   // CUSTOMER-WIDE PRICE AUTHORITY — the admin may point this buyer's pricing at a
   // different column for EVERY product of EVERY brand, or switch a rate OFF entirely
   // ("" = the owner's default two-rule pricing). Per-product pins
@@ -208,6 +211,9 @@ model Customer {
   storePhotos        String    @default("[]")
   // per-product price authority rows (CustomerProductPrice) — admin-override pickup/delivery
   priceOverrides     CustomerProductPrice[]
+  // TRIP CAMPAIGNS — normalized belt/town/route mapping (UNMAPPED until matched or pinned)
+  locationMapping    CustomerLocationMapping?
+  tripNotifications  TripNotificationLog[]
   // ERP PROVENANCE — customers imported read-only from the Hostinger ERP database
   // (B2B Customer Management section). erpType = the ERP customerType snapshot,
   // erpSyncedAt = last pull from ERP. The ERP itself is NEVER written to.
@@ -269,6 +275,9 @@ model Order {
   paymentMethod       String      @default("UPI")
   paymentStatus       String      @default("PENDING")
   waOptIn             Boolean     @default(false) // customer consented to WhatsApp order updates at checkout
+  // TRIP CAMPAIGNS — orders placed from a trip-dispatch WhatsApp message (Order.source already
+  // exists above: WEB | ADMIN | ... — WHATSAPP_TRIP_CAMPAIGN is added to that vocabulary)
+  erpTripId           String      @default("")
   // Task 15: fulfillment — DELIVERY (to buyer address, pack pricing) | PICKUP (from warehouse, per-piece slab pricing)
   fulfillment         String      @default("DELIVERY")
   pickupWarehouseId   String      @default("")
@@ -752,4 +761,154 @@ model SiteContent {
   label     String   @default("")
   value     String   @db.Text
   updatedAt DateTime @updatedAt
+}
+
+// ───────────────────────── TRIP-DISPATCH WHATSAPP CAMPAIGNS ─────────────────────────
+// ERP dispatches a delivery trip (webhook or read-only polling) → B2B matches the
+// customers on that route/belt/towns → free WhatsApp texts go out via the QR device
+// with an order deep-link and a manager-callback deep-link. ERP is NEVER written to.
+
+model WarehouseBelt {
+  id       String      @id @default(cuid())
+  code     String      @unique // PUNE | KOLHAR | REST_MH
+  name     String
+  isActive Boolean     @default(true)
+  towns    RouteTown[]
+}
+
+model RouteTown {
+  id             String        @id @default(cuid())
+  beltCode       String
+  belt           WarehouseBelt @relation(fields: [beltCode], references: [code], onDelete: Cascade)
+  townRaw        String // display name exactly as in the belt master
+  townNormalized String // lowercase, spaces collapsed, parens stripped core + belt tag
+  townAliases    String        @default("[]") // JSON string[] — alternate spellings that map here
+  routeCode      String        @default("") // ERP route serving this town ("" = belt-wide default)
+  isActive       Boolean       @default(true)
+
+  @@unique([beltCode, townNormalized])
+  @@index([townNormalized])
+}
+
+model CustomerLocationMapping {
+  id               String   @id @default(cuid())
+  customerId       String   @unique
+  customer         Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  townRaw          String   @default("")
+  townNormalized   String   @default("")
+  beltCode         String   @default("UNMAPPED") // PUNE | KOLHAR | REST_MH | UNMAPPED
+  routeCode        String   @default("")
+  matchMethod      String   @default("") // EXACT | ALIAS | PAREN | TOKEN | MANUAL | NONE
+  matchConfidence  Float    @default(0) // 0..1 — 1 = exact master hit, ~0.8 alias/token, 1.0 manual
+  isManualOverride Boolean  @default(false) // admin pin — the auto-mapper never overwrites this
+  updatedAt        DateTime @updatedAt
+
+  @@index([beltCode])
+  @@index([routeCode])
+}
+
+model ErpTripEvent {
+  id               String    @id @default(cuid())
+  eventId          String    @unique // ERP's evt_… id — webhook/poller idempotency key
+  eventType        String    @default("trip.dispatched") // trip.dispatched | trip.cancelled
+  firmId           String    @default("")
+  tripId           String    @default("")
+  tripNumber       String    @default("")
+  routeId          String    @default("")
+  routeCode        String    @default("")
+  routeName        String    @default("")
+  warehouseCode    String    @default("")
+  beltCode         String    @default("")
+  status           String    @default("DISPATCHED")
+  dispatchedAt     DateTime?
+  townsJson        String    @default("[]")
+  rawPayload       String    @db.Text
+  receivedAt       DateTime  @default(now())
+  processedAt      DateTime?
+  processingStatus String    @default("PENDING") // PENDING | PROCESSING | COMPLETED | FAILED | SKIPPED
+  processingError  String    @default("")
+
+  @@index([tripId])
+  @@index([processingStatus, receivedAt])
+}
+
+model WhatsappCampaign {
+  id                   String    @id @default(cuid())
+  tripEventId          String    @unique // one campaign per received trip event
+  erpTripId            String    @default("")
+  tripNumber           String    @default("")
+  routeCode            String    @default("")
+  routeName            String    @default("")
+  warehouseCode        String    @default("")
+  beltCode             String    @default("")
+  templateName         String    @default("trip_dispatch_alert")
+  totalTargetCustomers Int       @default(0)
+  sentCount            Int       @default(0)
+  failedCount          Int       @default(0)
+  status               String    @default("PENDING") // PENDING | RUNNING | COMPLETED | PARTIALLY_FAILED | FAILED
+  createdAt            DateTime  @default(now())
+  completedAt          DateTime?
+  logs                 TripNotificationLog[]
+
+  @@index([erpTripId])
+}
+
+model TripNotificationLog {
+  id             String           @id @default(cuid())
+  tripEventId    String           @default("")
+  erpTripId      String           @default("")
+  customerId     String
+  whatsappNumber String           @default("")
+  campaignId     String
+  campaign       WhatsappCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  customer       Customer         @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  status         String           @default("PENDING") // PENDING | SENT | FAILED | SKIPPED
+  createdAt      DateTime         @default(now())
+
+  // THE dedup guarantee: one notification row per customer per ERP trip, forever.
+  @@unique([erpTripId, customerId])
+  @@index([campaignId])
+}
+
+model CallbackRequest {
+  id                String   @id @default(cuid())
+  customerId        String   @default("")
+  customerName      String   @default("")
+  mobileNumber      String   @default("")
+  town              String   @default("")
+  erpTripId         String   @default("")
+  tripNumber        String   @default("")
+  routeCode         String   @default("")
+  warehouseCode     String   @default("")
+  beltCode          String   @default("")
+  status            String   @default("NEW") // NEW | CALLING | ORDER_PLACED | NO_RESPONSE | CLOSED
+  assignedManagerId String   @default("")
+  notes             String   @default("") @db.Text
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([status, createdAt])
+}
+
+model WhatsappMessageLog {
+  id                String   @id @default(cuid())
+  campaignId        String   @default("")
+  notificationLogId String   @default("")
+  customerId        String   @default("")
+  whatsappNumber    String   @default("")
+  provider          String   @default("baileys-qr")
+  providerMessageId String   @default("")
+  messageTemplate   String   @default("trip_dispatch_alert")
+  variablesJson     String   @default("{}")
+  sendStatus        String   @default("PENDING") // PENDING | SENT | FAILED
+  deliveryStatus    String   @default("")
+  readStatus        String   @default("")
+  buttonClicked     String   @default("NONE") // NONE | ORDER | CALLBACK
+  attempts          Int      @default(0)
+  errorMessage      String   @default("")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([campaignId])
+  @@index([customerId])
 }

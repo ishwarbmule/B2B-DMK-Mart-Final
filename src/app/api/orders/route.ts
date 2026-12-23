@@ -42,6 +42,9 @@ const orderSchema = z.object({
   couponCode: z.string().optional().or(z.literal("")),
   note: z.string().optional().or(z.literal("")),
   waOptIn: z.boolean().optional(),
+  // TRIP CAMPAIGNS — orders placed from a trip-dispatch WhatsApp message
+  source: z.string().max(40).optional().or(z.literal("")),
+  erpTripId: z.string().max(120).optional().or(z.literal("")),
   items: z.array(lineSchema).min(1),
 });
 
@@ -366,7 +369,8 @@ export async function POST(req: NextRequest) {
         waOptIn: d.waOptIn ?? true,
         paymentStatus: d.paymentMethod === "CREDIT" ? "PENDING" : "PAID",
         status: "PENDING",
-        source: "WEB",
+        source: d.source || "WEB", // WHATSAPP_TRIP_CAMPAIGN when placed from a trip message
+        erpTripId: d.erpTripId || "",
         salesPerson: d.salesman || "",
         note: d.note || "",
       },

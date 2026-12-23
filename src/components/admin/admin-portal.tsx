@@ -9,7 +9,7 @@ import {
   Users, LogOut, Menu, X, Eye, Settings2, ChevronRight, Megaphone,
   Barcode as BarcodeIcon, BadgePercent, IndianRupee, Wallet, FileSpreadsheet,
   MapPin, BookOpen, Warehouse as WarehouseIcon, RefreshCcw,
-  Database, QrCode, Loader2,
+  Database, QrCode, Loader2, Truck as TruckIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -58,6 +58,7 @@ const BrochureModule = lazyAdmin(() => import("./brochure-module").then((m) => m
 const LiveEditorModule = lazyAdmin(() => import("./live-editor-module").then((m) => m.LiveEditorModule));
 const LoginPageManagement = lazyAdmin(() => import("./login-page-module").then((m) => m.LoginPageManagement));
 const B2bCustomersModule = lazyAdmin(() => import("./b2b-customers-module").then((m) => m.B2bCustomersModule));
+const TripCampaignsModule = lazyAdmin(() => import("./trip-campaigns-module").then((m) => m.TripCampaignsModule));
 const CrudModule = lazyAdmin(() => import("./ui-bits").then((m) => m.CrudModule));
 import { CONFIGS } from "./crud-configs";
 
@@ -111,6 +112,7 @@ const NAV: { group: string; items: { id: ModuleId; label: string; icon: React.Co
   ]},
   { group: "Website & System", items: [
     { id: "erpDirect", label: "ERP Sync", icon: RefreshCcw },
+    { id: "tripCampaigns", label: "Trip Campaigns", icon: TruckIcon },
     { id: "website", label: "Website Management", icon: Globe, sub: [
       { id: "liveEditor", label: "Live Visual Editor" },
       { id: "loginPage", label: "Login Page Management" },
@@ -294,6 +296,7 @@ export function AdminPortal() {
       case "loginPage": return <LoginPageManagement token={token} />;
       case "homeEditor": return <HomeEditorModule token={token} />;
       case "erpDirect": return <ErpDirectModule token={token} />;
+      case "tripCampaigns": return <TripCampaignsModule token={token} />;
       case "settings": return <SettingsModule token={token} />;
       case "brands": return <BrandsModule token={token} />;
       case "brand-products": return <CompanyProductsModule token={token} />;
