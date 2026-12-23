@@ -26,10 +26,12 @@ export async function POST(req: NextRequest) {
   const norm = normalizeIdentifier(raw);
   if (!norm) return NextResponse.json({ error: "Enter a valid 10-digit mobile number or email address." }, { status: 400 });
 
+  // WEB signups AND ERP-imported buyers (approved ERP customers get login ID
+  // = mobile + start password 123456, assigned at approval time) can sign in.
   const customer = await db.customer.findFirst({
     where: norm.kind === "phone"
-      ? { phone: norm.value, source: "WEB" }
-      : { email: norm.value, source: "WEB", password: { not: "" } },
+      ? { phone: norm.value, source: { in: ["WEB", "ERP"] } }
+      : { email: norm.value, source: { in: ["WEB", "ERP"] }, password: { not: "" } },
   });
   if (!customer || customer.password !== sha(password)) {
     return NextResponse.json({ error: "The password you entered is incorrect. Please try again." }, { status: 401 });

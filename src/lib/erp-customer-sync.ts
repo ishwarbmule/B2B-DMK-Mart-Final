@@ -11,16 +11,21 @@
  *   { table, idCol, nameCol, firmCol, cityCol, stateCol, gstinCol, phoneCol,
  *     emailCol, addressCol, typeCol, tierCol, activeCol, updatedCol }
  *
- * Imported customers log in PASSWORDLESS via WhatsApp/SMS OTP (their password
- * is an unguessable random hash) and complete their profile like any other
- * buyer before purchasing.
+ * Imported customers (source="ERP") log in with login ID = mobile and
+ * password = 123456 once APPROVED (approval assigns the start password and
+ * mustChangePassword → the mandatory "set your new password" popup opens on
+ * first login). They can also sign in via WhatsApp/SMS OTP like WEB buyers.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import { getSetting, setSetting, logSyncEvent } from "@/lib/settings";
 import { listErpTables, describeErpTable, fetchErpPage, assertIdentifier } from "@/lib/erp-mysql";
+import { DEFAULT_START_PASSWORD, shaPassword } from "@/lib/customer-credentials";
 
 const KEY_CUSTOMERS = "erp_map_customers";
+/** One-time guard — the legacy ERP-login fix below must never run twice,
+ *  or it would clobber passwords customers chose AFTER this policy shipped. */
+const KEY_LOGIN_POLICY_FIX = "erp_login_policy_fix_v1";
 
 export interface CustomerMapping {
   table: string;
@@ -148,6 +153,27 @@ export interface CustomerSyncResult {
 }
 
 /**
+ * ONE-TIME bootstrap for the login-on-approval policy.
+ *
+ * ERP customers imported BEFORE this policy shipped carry an unguessable random
+ * password hash and mustChangePassword=false — they could never sign in (login
+ * used to be WEB-only), so NONE of them has ever chosen a password: flipping
+ * them to the shared start password (123456 + forced-change popup) is safe
+ * exactly once, guarded by a Setting flag. After this, the policy respects any
+ * password a customer chooses on their own (needsStartPassword keeps it).
+ */
+async function legacyLoginPolicyFix(): Promise<number> {
+  const done = await getSetting(KEY_LOGIN_POLICY_FIX, "");
+  if (done) return 0;
+  const r = await db.customer.updateMany({
+    where: { source: "ERP", mustChangePassword: false },
+    data: { password: shaPassword(DEFAULT_START_PASSWORD), mustChangePassword: true },
+  });
+  await setSetting(KEY_LOGIN_POLICY_FIX, `fixed ${r.count} @ ${new Date().toISOString()}`).catch(() => {});
+  return r.count;
+}
+
+/**
  * Pull ALL ERP customers whose typeCol value is in `types` (the B2B list the
  * admin ticked) and upsert them locally with source="ERP". ERP stays read-only.
  */
@@ -162,11 +188,13 @@ export async function syncErpCustomers(opts: {
   const types = (opts.types || []).map((t) => String(t).trim()).filter(Boolean);
   if (types.length === 0) throw new Error("Pick at least one B2B customer type");
   const importStatus = opts.importStatus === "APPROVED" ? "APPROVED" : "PENDING";
+  const legacyFixed = await legacyLoginPolicyFix().catch(() => 0);
 
   const result: CustomerSyncResult = {
     seen: 0, created: 0, updated: 0, skippedNoPhone: 0, skippedUnchanged: 0,
     conflicts: [], errors: [], b2bTypes: types, importStatus,
   };
+  if (legacyFixed > 0) opts.onProgress?.(`Login policy fix: ${legacyFixed} ERP accounts now start with password 123456`);
 
   const cols = [m.idCol, m.nameCol, m.firmCol, m.phoneCol, m.emailCol, m.gstinCol, m.addressCol, m.cityCol, m.stateCol, m.typeCol, m.tierCol, m.activeCol, m.updatedCol].filter(Boolean) as string[];
   const typeCol = m.typeCol ? assertIdentifier(m.typeCol) : "";
@@ -248,9 +276,15 @@ export async function syncErpCustomers(opts: {
             status: isActive ? importStatus : "SUSPENDED",
             source: "ERP",
             erpId,
-            // unguessable password — ERP customers sign in with WhatsApp/SMS OTP
-            password: createHash("sha256").update(`erp-${randomUUID()}`).digest("hex"),
-            mustChangePassword: false,
+            // LOGIN-ON-APPROVAL POLICY — every ERP import carries the forced-change
+            // flag: auto-approved imports (importStatus APPROVED) start with password
+            // 123456 right away; PENDING imports keep an unguessable password until
+            // the admin approves them (approval swaps in 123456 via ensureStartPassword).
+            // In both cases the customer sets their OWN password at first login.
+            ...(isActive && importStatus === "APPROVED"
+              ? { password: shaPassword(DEFAULT_START_PASSWORD) }
+              : { password: createHash("sha256").update(`erp-${randomUUID()}`).digest("hex") }),
+            mustChangePassword: true,
             createdBy: "ERP",
             tier: mapErpTier(m.tierCol ? str(r[m.tierCol], 40) : ""),
           },

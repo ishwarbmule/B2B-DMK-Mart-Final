@@ -29,8 +29,8 @@ export async function POST(req: NextRequest) {
 
   const customer = await db.customer.findFirst({
     where: norm.kind === "phone"
-      ? { phone: norm.value, source: "WEB" }
-      : { email: norm.value, source: "WEB", password: { not: "" } },
+      ? { phone: norm.value, source: { in: ["WEB", "ERP"] } }
+      : { email: norm.value, source: { in: ["WEB", "ERP"] }, password: { not: "" } },
   });
   if (!customer) return NextResponse.json({ error: "Account not found." }, { status: 404 });
   if (customer.status === "SUSPENDED") {
@@ -56,6 +56,7 @@ export async function POST(req: NextRequest) {
       id: customer.id, name: customer.name, shopName: customer.shopName, phone: customer.phone,
       customerType: customer.customerType, tier: customer.tier, status: customer.status,
       city: customer.city, orders: customer.orders, totalSpent: customer.totalSpent,
+      mustChangePassword: customer.mustChangePassword,
     },
   });
   res.cookies.set("dmk_sess", token, {

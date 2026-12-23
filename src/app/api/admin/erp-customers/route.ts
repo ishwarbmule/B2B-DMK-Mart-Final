@@ -23,6 +23,7 @@ import {
 } from "@/lib/erp-customer-sync";
 import { missingProfileFields, profilePercent } from "@/lib/profile";
 import { parseStorePhotos } from "@/lib/cloudinary";
+import { ensureStartPassword } from "@/lib/customer-credentials";
 
 export const dynamic = "force-dynamic";
 
@@ -142,13 +143,21 @@ export async function POST(req: NextRequest) {
       const id = body.id || "";
       const status = body.status || "";
       if (!id || !["PENDING", "APPROVED", "SUSPENDED"].includes(status)) return jsonError("Invalid status change");
-      // scoped updateMany — never touch non-ERP customers with the same id path
-      const r = await db.customer.updateMany({
+      // scoped lookup — never touch non-ERP customers with the same id path
+      const cust = await db.customer.findFirst({
         where: { id, source: "ERP" },
+        select: { id: true, phone: true },
+      });
+      if (!cust) return jsonError("ERP customer not found", 404);
+      // LOGIN-ON-APPROVAL POLICY — login ID = mobile, start password = 123456,
+      // forced password-change popup on first login (never resets a password
+      // the customer already chose).
+      const startPasswordAssigned = status === "APPROVED" ? await ensureStartPassword(cust.id) : false;
+      await db.customer.update({
+        where: { id: cust.id },
         data: { status, approvedAt: status === "APPROVED" ? new Date() : null, approvedBy: status === "APPROVED" ? "ADMIN" : "" },
       });
-      if (r.count === 0) return jsonError("ERP customer not found", 404);
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({ ok: true, loginId: cust.phone, startPasswordAssigned, startPassword: startPasswordAssigned ? "123456" : undefined });
     }
 
     return jsonError("Unknown action");

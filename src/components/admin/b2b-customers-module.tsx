@@ -125,9 +125,16 @@ export function B2bCustomersModule({ token }: { token: string }) {
 
   const setStatusOf = async (id: string, next: string) => {
     try {
-      await call("/api/admin/erp-customers", { method: "POST", body: JSON.stringify({ action: "set-status", id, status: next }) });
-      setRows((list) => list.map((r) => (r.id === id ? { ...r, status: next } : r)));
-      toast.success(`Customer ${next.toLowerCase()}`);
+      const r = (await call("/api/admin/erp-customers", { method: "POST", body: JSON.stringify({ action: "set-status", id, status: next }) })) as {
+        ok: boolean; loginId?: string; startPasswordAssigned?: boolean; startPassword?: string;
+      };
+      setRows((list) => list.map((row) => (row.id === id ? { ...row, status: next } : row)));
+      // the approval hands out login credentials — tell the admin what to share
+      toast.success(
+        next === "APPROVED" && r.startPasswordAssigned
+          ? `Approved — login ID ${r.loginId || "(mobile)"}, start password ${r.startPassword || "123456"} (customer sets their own on first login)`
+          : `Customer ${next.toLowerCase()}`,
+      );
       await loadStatus();
     } catch (e) { toast.error(e instanceof Error ? e.message : "Update failed"); }
   };

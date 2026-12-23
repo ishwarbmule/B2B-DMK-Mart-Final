@@ -18,8 +18,8 @@ export async function POST(req: NextRequest) {
 
   const customer = await db.customer.findFirst({
     where: norm.kind === "phone"
-      ? { phone: norm.value, source: "WEB" }
-      : { email: norm.value, source: "WEB", password: { not: "" } },
+      ? { phone: norm.value, source: { in: ["WEB", "ERP"] } }
+      : { email: norm.value, source: { in: ["WEB", "ERP"] }, password: { not: "" } },
   });
   if (!customer) {
     return NextResponse.json({ error: "We couldn't find an account linked to this mobile number or email." }, { status: 404 });

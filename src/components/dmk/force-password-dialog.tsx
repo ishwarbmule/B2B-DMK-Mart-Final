@@ -82,9 +82,10 @@ export function ForcePasswordDialog() {
           </div>
           <DialogTitle className="text-lg font-black">Set your new password</DialogTitle>
           <DialogDescription className="text-sm leading-relaxed text-gray-600">
-            Your account was moved from the old DMK Mart website with a temporary password
-            (usually <span className="font-bold text-gray-800">1234</span>). For your shop&apos;s security,
-            choose your own password before you continue ordering.
+            Your account starts with a temporary password from DMK Mart —{" "}
+            <span className="font-bold text-gray-800">123456</span> on approved ERP accounts
+            (migrated accounts got <span className="font-bold text-gray-800">1234</span>). For your
+            shop&apos;s security, choose your own password before you continue ordering.
           </DialogDescription>
         </DialogHeader>
 
@@ -94,7 +95,7 @@ export function ForcePasswordDialog() {
             <div className="relative">
               <Input
                 id="fp-current" type={show ? "text" : "password"} value={current} autoFocus
-                onChange={(e) => setCurrent(e.target.value)} placeholder="e.g. 1234"
+                onChange={(e) => setCurrent(e.target.value)} placeholder="e.g. 123456"
                 className="h-10 rounded-lg pr-10"
                 onKeyDown={(e) => e.key === "Enter" && submit()}
               />
