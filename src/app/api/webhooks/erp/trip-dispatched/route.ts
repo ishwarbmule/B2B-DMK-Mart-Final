@@ -1,7 +1,8 @@
 /**
  * POST /api/webhooks/erp/trip-dispatched — ERP → B2B trip trigger (real-time).
  *
- * Headers: X-ERP-Event: trip.dispatched | trip.cancelled
+ * Headers: X-ERP-Event: trip.dispatched | trip.cancelled (optional — matched
+ *          loosely or inferred from trip.status when the ERP omits it)
  *          X-ERP-Signature: HMAC SHA256 hex over the RAW body (sha256= prefix tolerated)
  * Auth: ERP_WEBHOOK_SECRET env (fail-closed — 503 when unset, 401 on bad signature)
  *
@@ -35,6 +36,7 @@ export async function POST(req: NextRequest) {
 
   let payload: {
     event?: string;
+    eventType?: string;
     eventId?: string;
     firmId?: string;
     occurredAt?: string;
@@ -52,11 +54,26 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: false, error: "Body is not valid JSON" }, { status: 400 });
   }
 
-  const eventType = req.headers.get("x-erp-event") || payload.event || "";
+  const trip = payload.trip || {};
+
+  // Event-name tolerance: X-ERP-Event header / payload.event / payload.eventType,
+  // matched loosely ("trip_dispatched", "DISPATCHED"…); when absent entirely it is
+  // inferred from trip.status. A non-empty unknown name is still rejected with 400
+  // (the error echoes the offending name so the ERP team can fix it fast).
+  const rawEvent = (
+    req.headers.get("x-erp-event") || payload.event || payload.eventType || ""
+  )
+    .trim()
+    .toLowerCase();
+  const eventType = rawEvent.includes("cancel")
+    ? "trip.cancelled"
+    : rawEvent.includes("dispatch")
+      ? "trip.dispatched"
+      : rawEvent ||
+        (/cancel/i.test(String(trip.status || "")) ? "trip.cancelled" : "trip.dispatched");
   if (!ALLOWED_EVENTS.has(eventType)) {
     return NextResponse.json({ ok: false, error: `Unknown event type "${eventType}"` }, { status: 400 });
   }
-  const trip = payload.trip || {};
   if (!payload.eventId || !trip.tripId) {
     return NextResponse.json({ ok: false, error: "eventId and trip.tripId are required" }, { status: 400 });
   }

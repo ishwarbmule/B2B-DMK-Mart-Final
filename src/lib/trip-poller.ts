@@ -156,7 +156,13 @@ async function pollHttp(res: PollResult): Promise<void> {
   const sep = url.includes("?") ? "&" : "?";
   const fetchUrl = since ? `${url}${sep}since=${encodeURIComponent(since)}` : url;
   const r = await fetch(fetchUrl, {
-    headers: process.env.ERP_TRIP_EVENTS_KEY ? { "x-erp-key": process.env.ERP_TRIP_EVENTS_KEY } : {},
+    headers: process.env.ERP_TRIP_EVENTS_KEY
+      ? {
+          // ERP expects X-B2B-TOKEN; x-erp-key kept for older feed builds
+          "x-b2b-token": process.env.ERP_TRIP_EVENTS_KEY,
+          "x-erp-key": process.env.ERP_TRIP_EVENTS_KEY,
+        }
+      : {},
     cache: "no-store",
   });
   if (!r.ok) throw new Error(`ERP events feed returned ${r.status}`);
