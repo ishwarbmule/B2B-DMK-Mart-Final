@@ -83,11 +83,13 @@ android {
 
     namespace "com.dmkmart.customer"
     defaultConfig {
-        applicationId "com.dmkmart.customer"
+        // Play Store identity — the customer app is published as com.dmkmart.b2b
+        // (namespace below stays com.dmkmart.customer — Kotlin/R packages only).
+        applicationId "com.dmkmart.b2b"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "1.0.1"
+        versionCode 4
+        versionName "1.0.2"
     }
     // DMK Mart release signing — keystore.properties sits next to this file.
     // (Testing-phase key committed to the repo; rotate to CI secrets before the Play Store release.)

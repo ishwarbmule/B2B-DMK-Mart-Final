@@ -1,10 +1,10 @@
 /**
  * DMK Mart customer app — API client.
- * Talks to the same backend as the website (b2b-dmk-mart.vercel.app):
+ * Talks to the same backend as the website (b2b.dmkmart.com — production):
  *   • x-customer-token header  — login token (30-day HMAC)
  *   • x-warehouse-id header    — the chosen godown (products API scope)
  */
-const BASE = "https://b2b-dmk-mart.vercel.app";
+const BASE = "https://b2b.dmkmart.com";
 
 export type Customer = {
   id: string;

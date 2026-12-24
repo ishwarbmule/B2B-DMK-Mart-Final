@@ -118,3 +118,12 @@ scripts/customer-master-rows.json
 
 # local-only archive of removed code (never push to git)
 bin/
+
+# local build toolchains (sandbox only)
+.jdk21/
+.android-sdk/
+.gradle-home/
+mobile/android/local.properties
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/

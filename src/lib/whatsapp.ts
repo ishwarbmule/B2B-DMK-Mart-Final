@@ -254,7 +254,7 @@ function toJid(phone: string): string | null {
 /** Translate Baileys' terse errors into something the admin can act on. */
 function friendlySendError(raw: string, jid: string): string {
   if (/bad request/i.test(raw)) {
-    return `WhatsApp rejected the send to ${jid} (Bad Request) — the number format is invalid or the device just re-linked; wait ~30s and retry`;
+    return `WhatsApp rejected the send to ${jid} (Bad Request) — the number may not be on WhatsApp, or the device was just re-linked and is still syncing; wait ~60s and retry`;
   }
   if (/not on whatsapp|not registered/i.test(raw)) return `${jid.replace(/@s\.whatsapp\.net$/, "")} is not on WhatsApp`;
   if (/closed|timed ?out|stream/i.test(raw)) return `WhatsApp connection dropped mid-send (${raw}) — retry in a few seconds`;
@@ -288,8 +288,8 @@ export async function sendWhatsAppMessage(
 
   // Right after pairing, WhatsApp is still syncing app state — sending inside that
   // window is exactly what produces the cryptic "Bad Request". Small grace period.
-  if (rt.lastConnectedAt && Date.now() - rt.lastConnectedAt < 3000) {
-    await sleep(3000 - (Date.now() - rt.lastConnectedAt));
+  if (rt.lastConnectedAt && Date.now() - rt.lastConnectedAt < 6000) {
+    await sleep(6000 - (Date.now() - rt.lastConnectedAt));
   }
 
   // Canonical JID + existence check — turns "number not on WhatsApp" into a clear
@@ -314,13 +314,20 @@ export async function sendWhatsAppMessage(
     res = await rt.sock.sendMessage(target, { text });
   } catch (e) {
     const raw = e instanceof Error ? e.message : String(e);
-    const transient = /closed|timed ?out|stream|restart|disconnect|precondition/i.test(raw);
+    // WhatsApp keeps rejecting sends with a bare "Bad Request" while the device
+    // is still syncing app state right after linking (first ~2 minutes) — treat
+    // a Bad Request inside that window like a transient drop and retry once.
+    const earlySync = rt.lastConnectedAt != null && Date.now() - rt.lastConnectedAt < 120000;
+    const transient =
+      /closed|timed ?out|stream|restart|disconnect|precondition/i.test(raw) ||
+      (/bad request/i.test(raw) && earlySync);
     if (!transient) {
       console.error(`[WA-QR] send to ${target} failed: ${raw}`);
       throw new Error(friendlySendError(raw, target));
     }
-    console.warn(`[WA-QR] transient send failure to ${target} (${raw}) — retrying once in 2.5s`);
-    await sleep(2500);
+    const retryDelay = /bad request/i.test(raw) ? 6000 : 2500;
+    console.warn(`[WA-QR] transient send failure to ${target} (${raw}) — retrying once in ${retryDelay / 1000}s`);
+    await sleep(retryDelay);
     try {
       res = await rt.sock.sendMessage(target, { text });
     } catch (e2) {
