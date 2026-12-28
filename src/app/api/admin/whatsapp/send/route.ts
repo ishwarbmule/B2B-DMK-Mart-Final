@@ -29,8 +29,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, messageId: res.messageId, to: res.to });
   } catch (e) {
     // Never crash the page — log the raw cause for server.log and surface it cleanly.
+    // 503 (JSON), never 502: the old 502 made every handled WhatsApp failure look like
+    // a "Bad Gateway" in the browser console and sent us chasing a dead server.
     const raw = e instanceof Error ? e.message : String(e);
     console.error(`[WA-QR] send API failed for ${phone.replace(/\d(?=\d{4})/g, "*")}: ${raw}`);
-    return jsonError(raw.slice(0, 300) || "WhatsApp send failed", 502);
+    return jsonError(raw.slice(0, 300) || "WhatsApp send failed", 503);
   }
 }

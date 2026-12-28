@@ -102,6 +102,53 @@ function sleep(ms: number) {
   return new Promise<void>((resolve) => setTimeout(resolve, ms));
 }
 
+/* ── 502/504 defence ────────────────────────────────────────────────────────
+ *  The websocket can be HALF-OPEN (network dropped without a close frame) while
+ *  rt.status still says "connected". Any await on such a socket hangs forever —
+ *  the HTTP route then outlives the Hostinger proxy (60s) and the admin gets a
+ *  bare 502/504 instead of an answer. Every socket await below carries a hard
+ *  deadline, and a stalled socket is force-reset so the close handler re-arms a
+ *  fresh connection. */
+
+const SEND_DEADLINE_MS = 15_000;
+const LOOKUP_DEADLINE_MS = 8_000;
+
+async function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<never>((_, rej) => {
+        timer = setTimeout(
+          () => rej(new Error(`[WA-DEADLINE] ${label} — no response within ${Math.round(ms / 1000)}s`)),
+          ms,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** True when the underlying WebSocket is genuinely open. A missing ws accessor
+ *  (Baileys internals changed) is treated as open — never blocks a send. */
+function wsOpen(sock: WASocket | null): boolean {
+  if (!sock) return false;
+  const ws = (sock as unknown as { ws?: { isOpen?: boolean } }).ws;
+  return ws ? ws.isOpen !== false : true;
+}
+
+/** Force-reset a half-open socket — the connection.update close handler
+ *  backstops it with the 5s auto-reconnect. */
+function resetStaleSocket(sock: WASocket, why: string): void {
+  console.warn(`[WA-QR] resetting stale socket — ${why}`);
+  try {
+    sock.end(new Error(`stale socket reset: ${why}`));
+  } catch {
+    /* already dead — the close handler will re-arm a fresh socket */
+  }
+}
+
 async function startSocket(): Promise<void> {
   const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined as unknown as [number, number, number] }));
@@ -275,6 +322,14 @@ export async function sendWhatsAppMessage(
   if (rt.status !== "connected" || !rt.sock) {
     throw new Error("WhatsApp device is not connected — open Admin → WhatsApp QR and scan the code");
   }
+  // One reference for the whole send — the close handler may null rt.sock mid-flight.
+  const sock = rt.sock;
+  // Half-open guard: status says connected but the pipe is already dead.
+  if (!wsOpen(sock)) {
+    resetStaleSocket(sock, "websocket is closed but status still says connected");
+    rt.status = "connecting";
+    throw new Error("WhatsApp connection went stale — the device is auto-reconnecting; try again in ~15 seconds");
+  }
   const jid = toJid(phone);
   if (!jid) {
     throw new Error(
@@ -296,7 +351,8 @@ export async function sendWhatsAppMessage(
   // message instead of WhatsApp's bare "Bad Request" rejection.
   let target = jid;
   try {
-    const onWa = (await rt.sock.onWhatsApp(jid.replace(/@s\.whatsapp\.net$/, ""))) || [];
+    const onWa =
+      (await withTimeout(sock.onWhatsApp(jid.replace(/@s\.whatsapp\.net$/, "")), LOOKUP_DEADLINE_MS, "number lookup")) || [];
     const hit = onWa.find((r) => r.exists);
     if (!hit) {
       throw new Error(
@@ -306,14 +362,29 @@ export async function sendWhatsAppMessage(
     target = hit.jid || jid;
   } catch (e) {
     if (e instanceof Error && /not registered on WhatsApp/.test(e.message)) throw e;
+    if (e instanceof Error && e.message.includes("[WA-DEADLINE]")) {
+      // Lookup stalled = half-open socket — reset and fail THIS send fast (never hang the route).
+      resetStaleSocket(sock, "number lookup stalled");
+      rt.status = "connecting";
+      throw new Error("WhatsApp stopped responding mid-request (stale connection) — the device is auto-reconnecting; try again in ~15 seconds");
+    }
     console.warn("[WA-QR] onWhatsApp lookup failed — sending to canonical JID anyway:", e instanceof Error ? e.message : e);
   }
 
   let res;
   try {
-    res = await rt.sock.sendMessage(target, { text });
+    res = await withTimeout(sock.sendMessage(target, { text }), SEND_DEADLINE_MS, "message send");
   } catch (e) {
     const raw = e instanceof Error ? e.message : String(e);
+    if (raw.includes("[WA-DEADLINE]")) {
+      // Socket stalled mid-send — reset + a clear error. Retrying into a dead pipe
+      // wastes another 15s and still 502/504s the route.
+      resetStaleSocket(sock, "send stalled");
+      rt.status = "connecting";
+      throw new Error(
+        `WhatsApp did not respond within ${SEND_DEADLINE_MS / 1000}s — connection looked stale; the device is auto-reconnecting, try again in ~15 seconds`,
+      );
+    }
     // WhatsApp keeps rejecting sends with a bare "Bad Request" while the device
     // is still syncing app state right after linking (first ~2 minutes) — treat
     // a Bad Request inside that window like a transient drop and retry once.
@@ -329,9 +400,14 @@ export async function sendWhatsAppMessage(
     console.warn(`[WA-QR] transient send failure to ${target} (${raw}) — retrying once in ${retryDelay / 1000}s`);
     await sleep(retryDelay);
     try {
-      res = await rt.sock.sendMessage(target, { text });
+      res = await withTimeout(sock.sendMessage(target, { text }), SEND_DEADLINE_MS, "retry send");
     } catch (e2) {
       const raw2 = e2 instanceof Error ? e2.message : String(e2);
+      if (raw2.includes("[WA-DEADLINE]")) {
+        resetStaleSocket(sock, "retry send stalled");
+        rt.status = "connecting";
+        throw new Error("WhatsApp stopped responding on the retry — connection is stale; the device is auto-reconnecting, try again in ~15 seconds");
+      }
       console.error(`[WA-QR] send to ${target} failed for good: ${raw2}`);
       throw new Error(friendlySendError(raw2, target));
     }

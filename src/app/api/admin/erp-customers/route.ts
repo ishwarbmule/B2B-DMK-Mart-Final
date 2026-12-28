@@ -27,6 +27,26 @@ import { ensureStartPassword } from "@/lib/customer-credentials";
 
 export const dynamic = "force-dynamic";
 
+/** Route-level deadline — a stalled Neon query must answer with clean JSON, never
+ *  outlive the Hostinger proxy and show the admin a bare 504 (the same lesson the
+ *  ERP MySQL connector already learned: withDeadline everywhere an await can hang). */
+async function withDeadline<T>(p: Promise<T>, ms = 25_000): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    return await Promise.race([
+      p,
+      new Promise<never>((_, rej) => {
+        timer = setTimeout(
+          () => rej(new Error(`Database query timed out after ${Math.round(ms / 1000)}s — try again in a moment`)),
+          ms,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function GET(req: NextRequest) {
   const unauthorized = requireAdmin(req);
   if (unauthorized) return unauthorized;
@@ -35,27 +55,29 @@ export async function GET(req: NextRequest) {
 
   try {
     if (view === "status") {
-      const [mapping, counts, erp] = await Promise.all([
-        getCustomerMapping(),
-        erpCustomerCounts(),
-        testErpConnection().catch(() => ({ ok: false, error: "unreachable" })),
-      ]);
+      const [mapping, counts, erp] = await withDeadline(
+        Promise.all([
+          getCustomerMapping(),
+          erpCustomerCounts(),
+          testErpConnection().catch(() => ({ ok: false, error: "unreachable" })),
+        ]),
+      );
       return NextResponse.json({ ok: true, mapping, counts, erpOk: Boolean((erp as { ok?: boolean }).ok) });
     }
 
     if (view === "types") {
-      const m = await getCustomerMapping();
+      const m = await withDeadline(getCustomerMapping());
       if (!m) return jsonError("No customer mapping yet — run Detect first");
-      const values = await listCustomerTypeValues(m);
+      const values = await withDeadline(listCustomerTypeValues(m));
       return NextResponse.json({ ok: true, table: m.table, typeCol: m.typeCol ?? "", values });
     }
 
     if (view === "preview") {
-      const m = await getCustomerMapping();
+      const m = await withDeadline(getCustomerMapping());
       if (!m) return jsonError("No customer mapping yet — run Detect first");
       const page = Math.max(1, parseInt(url.get("page") || "1"));
       const q = url.get("q") || "";
-      const { rows, total } = await previewErpCustomers(m, page, q);
+      const { rows, total } = await withDeadline(previewErpCustomers(m, page, q));
       return NextResponse.json({ ok: true, table: m.table, columns: [...new Set([m.idCol, m.nameCol, m.firmCol, m.phoneCol, m.cityCol, m.typeCol].filter(Boolean) as string[])], rows, total, page });
     }
 
@@ -74,10 +96,12 @@ export async function GET(req: NextRequest) {
           { city: { contains: q } },
         ];
       }
-      const [rows, total] = await Promise.all([
-        db.customer.findMany({ where, orderBy: { createdAt: "desc" }, skip: (page - 1) * limit, take: limit }),
-        db.customer.count({ where }),
-      ]);
+      const [rows, total] = await withDeadline(
+        Promise.all([
+          db.customer.findMany({ where, orderBy: { createdAt: "desc" }, skip: (page - 1) * limit, take: limit }),
+          db.customer.count({ where }),
+        ]),
+      );
       return NextResponse.json({
         ok: true,
         total,
