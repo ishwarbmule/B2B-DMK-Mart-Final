@@ -1,10 +1,14 @@
-# WhatsGateway — Setup Guide (DMK Mart B2B)
+# WhatsGateway — Setup Guide (DMK Mart B2B) — NO subdomain edition
 
-The WebotApp WhatsGateway app is now DMK Mart's **main WhatsApp engine**. It runs as a
-separate pm2 app on the same Hostinger VPS, behind **https://wa.dmkmart.com**. The old
-in-process Baileys QR device was removed from the website code — the site now calls the
-gateway's REST API (`X-API-Key`) for every WhatsApp message (order placed, status,
-OTP, manual sends, trip campaigns).
+The WebotApp WhatsGateway app is DMK Mart's **main WhatsApp engine**. It runs as a
+separate pm2 app on the same Hostinger VPS, reachable **only inside the server**
+(`http://127.0.0.1:3001`) — **no subdomain, no nginx changes, no SSL, no DNS**.
+Nothing about it is visible from the internet.
+
+The QR linking happens **inside the website's admin panel**
+(`https://b2b.dmkmart.com/admin/whatsapp`) — exactly like the old QR device:
+press **Start session** → the QR appears on the page → scan it with the business
+phone. The panel pulls the QR live from the gateway's REST API.
 
 ```
 Customer flows:  Meta Cloud API (optional, if env set) → WhatsGateway REST → wa.me link
@@ -14,22 +18,22 @@ Customer flows:  Meta Cloud API (optional, if env set) → WhatsGateway REST →
 
 ## 0. What was already done in the code (pushed to git)
 
-- `src/lib/whatsapp.ts` — rewritten: WhatsApp sends go through the gateway REST API
-  (same public function signatures, so order flows / trip campaigns / admin UI needed
-  no logic changes). The Baileys socket, QR generation and `whatsapp_auth/` storage
-  are gone from the website process.
-- `src/app/admin/whatsapp/page.tsx` — rebuilt as a **WhatsApp Gateway** panel:
-  session health badge, "Open gateway dashboard" button, start/logout session,
-  test send.
-- `deploy/hostinger/nginx-wa-gateway.conf` — the subdomain server block.
+- `src/lib/whatsapp.ts` — WhatsApp sends go through the gateway REST API
+  (`X-API-Key`). It now also **creates the session** and **fetches the live QR**
+  from the gateway, so linking never leaves the admin panel.
+- `src/app/admin/whatsapp/page.tsx` — shows the QR inline, start/logout session,
+  test send. The "open dashboard" button only appears if the gateway has a public
+  URL (it doesn't in this setup).
 - `deploy/hostinger/ecosystem-wa-gateway.cjs` — pm2 config for the gateway.
+- `deploy/hostinger/nginx-wa-gateway.conf` — kept for the OPTIONAL future
+  subdomain; **not used** in this setup.
 
 New env vars (add to the website's `.env` on the server):
 
 ```
-WHATSAPP_GATEWAY_URL=https://wa.dmkmart.com
-WHATSAPP_GATEWAY_API_KEY=ak_xxxxxxxxxxxxxxxx     # generated in the gateway dashboard
-WHATSAPP_GATEWAY_SESSION=dmkmart                 # session name you will create
+WHATSAPP_GATEWAY_URL=http://127.0.0.1:3001
+WHATSAPP_GATEWAY_API_KEY=ak_xxxxxxxxxxxxxxxx     # one-time: via SSH tunnel (step 4)
+WHATSAPP_GATEWAY_SESSION=dmkmart                 # auto-created on first "Start session"
 ```
 
 With these missing, the site behaves safely: WhatsApp events are logged and skipped
@@ -37,43 +41,34 @@ With these missing, the site behaves safely: WhatsApp events are logged and skip
 
 ---
 
-## 1. Create the gateway database in the EXISTING Neon project (2 minutes)
+## 1. The gateway database (done)
 
-The gateway gets its **own database inside the same Neon project** — sharing the
-website's `neondb` is dangerous (the gateway's install would try to create tables with
-the same names as the site's tables, e.g. `users`, `sessions`, and could alter them).
+The user already created a **separate Neon project** for the gateway:
 
-1. Open <https://console.neon.tech> → your project.
-2. Open the **SQL Editor** and run:
-   ```sql
-   CREATE DATABASE wagateway;
-   ```
-3. The gateway `DATABASE_URL` = your existing connection string with ONLY the database
-   name changed: `.../neondb?sslmode=require...` → `.../wagateway?sslmode=require...`
-   (same host, same user, same password — nothing else changes).
+```
+postgresql://neondb_owner:npg_…@ep-late-cloud-bou4xm20-pooler.c-11.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+```
 
-> If `CREATE DATABASE` is refused by the plan, fallback: keep the same DB but append
-> `&schema=wagateway` to the connection string — Prisma then puts all gateway tables
-> into a separate Postgres schema and no table names collide.
+A separate project is even cleaner than a second database — zero chance of table
+collisions with the website's database. This string goes ONLY into the gateway's
+`.env` (step 3). The website's own `DATABASE_URL` stays untouched.
 
-## 2. DNS subdomain (one record — b2b.dmkmart.com is untouched)
+## 2. DNS — nothing to do
 
-A subdomain is just one extra DNS record on the domain you already own:
-
-1. hPanel (where dmkmart.com is managed) → **Domains → dmkmart.com → DNS Zone**.
-2. Look at the existing record for `b2b` — copy the same IPv4 address.
-3. **Add record**: Type `A`, Name/Host `wa`, Points to the SAME VPS IPv4, TTL default.
-4. Wait 5–30 minutes for propagation (check: `ping wa.dmkmart.com`).
+The `wa` A-record that was added is harmless; you can delete it or leave it. No
+nginx file is created, no certbot runs — the main site config
+(`/etc/nginx/sites-available/dmkmart`) is never touched.
 
 ## 3. Install the gateway on the VPS
+
+Upload `whats-gateway-v1.5.6-source-code.zip` to `/var/www/` (scp / FileZilla), then:
 
 ```bash
 ssh root@<VPS-IP>
 
-# upload the zip (or wget it) and extract
-mkdir -p /var/www/whats-gateway
-cd /var/www/whats-gateway
-unzip /root/whats-gateway-v1.5.6-source-code.zip -d .
+cd /var/www
+unzip whats-gateway-v1.5.6-source-code.zip -d whats-gateway
+cd whats-gateway
 npm install                      # ~3-5 min
 
 cp .env.example .env
@@ -84,14 +79,16 @@ nano .env                        # set the values below
 
 ```
 PORT="3001"
-DATABASE_URL="<your existing Neon string with /neondb changed to /wagateway>"
-AUTH_SECRET="<openssl rand -base64 32>"
-BASE_URL="https://wa.dmkmart.com"
-NEXTAUTH_URL="https://wa.dmkmart.com"
-NEXT_PUBLIC_APP_URL="https://wa.dmkmart.com"
 NODE_ENV="production"
 HOSTNAME="127.0.0.1"
-NEXT_PUBLIC_ALLOW_INDEXING="false"     # keep the panel out of Google
+DATABASE_URL="<the new Neon project string from step 1>"
+AUTH_SECRET="<output of: openssl rand -base64 32>"
+BASE_URL="http://127.0.0.1:3001"
+NEXTAUTH_URL="http://127.0.0.1:3001"
+AUTH_TRUST_HOST="true"
+NEXT_PUBLIC_APP_URL="http://127.0.0.1:3001"
+NEXT_PUBLIC_API_URL="http://127.0.0.1:3001/api"
+NEXT_PUBLIC_ALLOW_INDEXING="false"
 NEXT_PUBLIC_SWAGGER_USERNAME="admin"
 NEXT_PUBLIC_SWAGGER_PASSWORD="<new password, not admin123>"
 BAILEYS_LOG_LEVEL="error"
@@ -107,72 +104,88 @@ npm run build                    # needs the swap file — the main app already 
 cp /root/dmk-mart/deploy/hostinger/ecosystem-wa-gateway.cjs ./ecosystem.config.cjs
 pm2 start ecosystem.config.cjs && pm2 save
 pm2 logs wa-gateway --lines 20   # should end with the server listening on 3001
+curl -I http://127.0.0.1:3001    # 200/307 = alive
 ```
 
-(The gateway auto-creates its tables in `wagateway` on first boot.)
+(The gateway auto-creates its tables in the new Neon database on first boot.)
 
-## 4. Nginx + SSL for the subdomain
+## 4. One-time setup screen — via a 5-minute SSH tunnel (NO server changes)
+
+The gateway dashboard is needed exactly ONCE: activate the license, change the
+admin password, generate the API key. From YOUR OWN PC (PowerShell / terminal —
+keep this window open):
+
+```
+ssh -N -L 3001:127.0.0.1:3001 root@82.180.143.116
+```
+
+Then open in your browser: **http://localhost:3001**
+
+1. **Install wizard** (first visit) → license `WEBOT-REG-3446-5A79-8C27`.
+2. Log in `admin@example.com / admin123` → **change the password immediately**.
+3. **Profile → API key → Generate** → copy the `ak_…` key NOW (shown once).
+4. Close the tunnel window (Ctrl+C). Done — the dashboard is not needed again
+   (sessions, QR, sends all happen from the website admin panel).
+
+## 5. Connect the website to the gateway
+
+On the VPS:
 
 ```bash
-cp /root/dmk-mart/deploy/hostinger/nginx-wa-gateway.conf /etc/nginx/sites-available/wa-gateway
-ln -s /etc/nginx/sites-available/wa-gateway /etc/nginx/sites-enabled/
-nginx -t && systemctl reload nginx
-certbot --nginx -d wa.dmkmart.com       # free SSL, auto-renews
+cd /root/dmk-mart && git pull origin main    # brings the QR-in-admin-panel code
+nano .env                                     # add the three WHATSAPP_GATEWAY_* lines
+npm ci && npm run build:hostinger && pm2 restart dmk-mart
 ```
 
-## 5. One-time gateway setup in its dashboard
+## 6. Link the number — from the admin panel (like the old QR device)
 
-Open **https://wa.dmkmart.com**:
+1. Open **https://b2b.dmkmart.com/admin/whatsapp**.
+2. Press **Start session** — within 5–15 s the QR appears on the page
+   (the session `dmkmart` is created on the gateway automatically).
+3. On the **new business phone**: WhatsApp → Settings → **Linked devices** →
+   Link a device → scan the QR on the page. The QR refreshes itself; if it
+   expires press **Refresh**.
+4. The badge turns green (**Connected**) and the test send unlocks.
+5. **Send test message** to your own phone — it arrives from the new number.
 
-1. **Install wizard** (first visit) → enter license key `WEBOT-REG-3446-5A79-8C27`
-   → it verifies with lab.webotapp.com and finishes setup.
-2. Log in with the default `admin@example.com / admin123` → **immediately change the
-   password** (Profile → password) to a strong one.
-3. **Sessions → Add** → name it exactly `dmkmart` → a QR appears.
-4. Scan it with the **new business number's phone**: WhatsApp → Settings →
-   **Linked Devices** → Link a device → scan. Keep the phone powered/online like any
-   linked device.
-5. **Profile → API key → Generate** → copy the `ak_…` key NOW (it is shown once).
-6. In the WEBSITE's `.env` add:
-   ```
-   WHATSAPP_GATEWAY_URL=https://wa.dmkmart.com
-   WHATSAPP_GATEWAY_API_KEY=ak_…      # the key from step 5
-   WHATSAPP_GATEWAY_SESSION=dmkmart
-   ```
-   Then:
-   ```bash
-   cd /root/dmk-mart && git pull origin main && npm run build:hostinger && pm2 restart all
-   ```
+Keep that phone powered on and online — it is a linked device, exactly like the
+old QR setup. Only ONE number is linked at a time, only to this gateway.
 
-## 6. Verify end-to-end
+## 7. Verify end-to-end
 
-1. Website **Admin → WhatsApp** → badge turns green ("Connected"), session `dmkmart`.
-2. **Send test message** → your own phone receives it from the new number.
-3. Place a test order (or change a status) → the customer notification arrives
+1. Admin → WhatsApp → badge green, phone number shown.
+2. Test send arrives from the new number.
+3. Place a test order (or change a status) → customer notification goes out
    through the gateway.
 4. Trip dispatch campaign → sends through the gateway as before.
 
-## 7. Cleanup of the old QR device (after step 6 works)
+## 8. Cleanup of the old QR device
 
-- The old linked device on the previous number: unlink it from that phone
-  (WhatsApp → Linked Devices → the "DMK Mart CRM" device → unlink). The server's
-  leftover `whatsapp_auth/` folder in `/root/dmk-mart` can be deleted — it is unused.
-- Optional env cleanup: none needed — the site no longer starts any WhatsApp socket.
+- Unlink the old device from the previous phone (WhatsApp → Linked Devices →
+  "DMK Mart CRM" → unlink) so the same number is never linked in two places.
+- The leftover `whatsapp_auth/` folder in `/root/dmk-mart` can be deleted.
 
-## 8. Auto-messaging features you now have
+## 9. Advanced gateway tools (optional, any time later)
+
+Chat inbox, broadcast campaigns, scheduler, auto-replies live in the gateway
+dashboard — reachable any time with the same 1-line tunnel from step 4. If one
+day you want it permanently online, the prepared subdomain files are ready
+(`deploy/hostinger/nginx-wa-gateway.conf` + the DNS record) — but nothing
+requires it.
 
 | Feature | Where | Notes |
 | --- | --- | --- |
-| Order placed / status / OTP (automatic) | website → gateway | unchanged behaviour, now via REST |
+| Order placed / status / OTP (automatic) | website → gateway | unchanged behaviour, via REST |
 | Manual sends + test send | Admin → WhatsApp / Orders / Customers | via gateway |
-| Chat inbox | gateway dashboard → Chat | read/reply from the new number |
-| Broadcast campaigns | gateway dashboard → Broadcast | anti-ban random delays 10–30s — use OPTED-IN customers only |
-| Scheduled messages | gateway dashboard → Scheduler | TZ = Asia/Kolkata |
-| Auto-reply bot | gateway dashboard → Auto reply | keyword replies, whitelist/blacklist |
-| Webhooks | gateway dashboard → Webhooks | forward incoming messages to any URL |
+| Chat inbox | tunnel → gateway dashboard → Chat | read/reply from the number |
+| Broadcast campaigns | tunnel → gateway dashboard → Broadcast | anti-ban delays 10–30 s — OPTED-IN customers only |
+| Scheduled messages | tunnel → gateway dashboard → Scheduler | TZ = Asia/Kolkata |
+| Auto-reply bot | tunnel → gateway dashboard → Auto reply | keyword replies |
+| Webhooks | tunnel → gateway dashboard → Webhooks | forward incoming messages |
 
-## 9. Rollback
+## 10. Rollback
 
 Remove the three `WHATSAPP_GATEWAY_*` env vars and restart the website — WhatsApp
-events are then logged and skipped (no crash). The gateway app itself can stay running
-or be stopped with `pm2 stop wa-gateway`. The website never depends on it being up.
+events are then logged and skipped (no crash). The gateway app itself can stay
+running or be stopped with `pm2 stop wa-gateway`. The website never depends on it
+being up.

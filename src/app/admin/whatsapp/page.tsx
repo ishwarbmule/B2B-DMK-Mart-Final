@@ -3,11 +3,11 @@
 /**
  * /admin/whatsapp — WhatsApp Gateway connection (WhatsGateway, separate pm2 app).
  *
- * The WhatsApp link itself lives in the WhatsGateway app (port 3001 behind
- * https://wa.dmkmart.com) — the QR scan happens INSIDE the gateway dashboard
- * (Sessions → dmkmart → scan with the new number: WhatsApp → Linked Devices).
- * This page mirrors the session health, can start/logout the session, links to
- * the full dashboard, and keeps the test-send form.
+ * The WhatsApp link lives in the WhatsGateway app on this server (127.0.0.1:3001,
+ * nothing public). THIS page does the QR linking exactly like the old QR device:
+ * press "Start session" → the QR appears here → scan it with the business phone
+ * (WhatsApp → Settings → Linked devices) → badge turns green.
+ * It also keeps the test-send form and can logout the session.
  *
  * Once connected, all 4 automatic flows (order placed / status change / forgot-
  * password OTP / login OTP) send through the gateway with anti-ban message
@@ -165,10 +165,12 @@ export default function WhatsAppGatewayPage() {
     lastConnectedAt: null,
     gateway: { configured: false, url: "", sessionName: "dmkmart", sessionStatus: "" },
   };
-  const meta = STATUS_META[s.status];
+  // While a QR is on screen the badge shows the QR state, not "Disconnected".
+  const meta = STATUS_META[s.qrDataUrl ? "qr" : s.status];
   const connected = s.status === "connected";
   const gw = s.gateway ?? { configured: false, url: "", sessionName: "dmkmart", sessionStatus: "" };
   const cloud = s.cloud;
+  const gwUrlIsInternal = /^(https?:\/\/)?(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(gw.url || "");
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -191,7 +193,7 @@ export default function WhatsAppGatewayPage() {
               <div>
                 <CardTitle className="flex items-center gap-2"><Smartphone className="h-5 w-5" /> WhatsApp Gateway</CardTitle>
                 <CardDescription>
-                  The WhatsApp link lives in the gateway app on this server — scan the QR inside its dashboard once, then every automatic message goes out through it.
+                  Press <b>Start session</b>, scan the QR here with the business number — every automatic message then goes out through it.
                 </CardDescription>
               </div>
               <Badge variant="outline" className={`gap-1.5 ${meta.className}`}>
@@ -251,8 +253,27 @@ export default function WhatsAppGatewayPage() {
               </div>
             ) : gw.configured ? (
               <div className="space-y-3">
+                {s.qrDataUrl ? (
+                  <div className="flex flex-col items-center gap-3 rounded-xl border border-blue-300 bg-blue-50/70 px-4 py-5">
+                    <p className="text-sm font-semibold text-blue-900">Scan this QR with the business WhatsApp</p>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={s.qrDataUrl}
+                      alt="WhatsApp linking QR — refreshes automatically"
+                      className="h-64 w-64 rounded-lg border-4 border-white bg-white shadow-sm"
+                    />
+                    <p className="text-xs leading-relaxed text-blue-900">
+                      On the business phone: <b>WhatsApp → Settings → Linked devices → Link a device</b> — point the camera here.
+                      The QR refreshes by itself every few seconds; if it expires, press <b>Refresh</b>.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
+                    Press <b>Start session</b> — the linking QR appears right here in 5–15 seconds.
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center gap-3">
-                  {gw.url && (
+                  {gw.url && !gwUrlIsInternal && (
                     <Button asChild className="bg-emerald-600 text-white hover:bg-emerald-700">
                       <a href={gw.url} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" /> Open WhatsApp Gateway dashboard</a>
                     </Button>
@@ -262,14 +283,12 @@ export default function WhatsAppGatewayPage() {
                   </Button>
                   <Button size="sm" variant="ghost" onClick={refresh} disabled={busy}><RefreshCcw className="h-4 w-4" /> Refresh</Button>
                 </div>
-                <div className="rounded-xl border border-blue-200 bg-blue-50/60 px-4 py-3 text-xs leading-relaxed text-blue-900">
-                  <p className="font-semibold">One-time linking (inside the gateway dashboard):</p>
-                  <ol className="mt-1 list-decimal space-y-0.5 pl-5">
-                    <li>Open the gateway dashboard → sign in → <b>Sessions</b>.</li>
-                    <li>Create / open the session named <b>{gw.sessionName}</b> and scan its QR from the business number: WhatsApp → Settings → <b>Linked Devices</b> → Link a device.</li>
-                    <li>Come back here — the badge turns green automatically and the test send unlocks.</li>
-                  </ol>
-                </div>
+                {gwUrlIsInternal && (
+                  <p className="text-xs text-gray-500">
+                    The gateway itself runs privately inside this server (no public URL). Its extra tools —
+                    chat inbox, broadcasts, auto-replies — can be reached once via an SSH tunnel (see docs/whatsgateway-setup.md).
+                  </p>
+                )}
               </div>
             ) : null}
 

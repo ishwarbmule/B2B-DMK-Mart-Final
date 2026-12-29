@@ -2,16 +2,18 @@
  *
  *  HOW IT WORKS (replaces the old in-process Baileys QR device — Baileys no longer
  *  runs inside this Next.js server):
- *  • A separate pm2 app "wa-gateway" (WebotApp WhatsGateway) runs on the same VPS on
- *    port 3001 behind https://wa.dmkmart.com — it owns the WhatsApp link (the QR scan
- *    happens in the gateway dashboard: WhatsApp → Linked Devices → Link a device).
- *  • This module calls its REST API (X-API-Key header) to send texts and check the
- *    session health. Public function signatures match the old QR-device module, so
- *    the dispatch chain, trip campaigns and admin UI needed no logic changes.
+ *  • A separate pm2 app "wa-gateway" (WebotApp WhatsGateway) runs on the SAME VPS on
+ *    port 3001, reachable only as http://127.0.0.1:3001 — no subdomain, no nginx
+ *    changes, nothing public. It owns the WhatsApp link; the QR scan happens RIGHT
+ *    INSIDE /admin/whatsapp (this module fetches the QR from the gateway REST API).
+ *  • This module calls its REST API (X-API-Key header) to create/start the session,
+ *    read the QR, send texts and check the session health. Public function
+ *    signatures match the old QR-device module, so the dispatch chain, trip
+ *    campaigns and admin UI needed no logic changes.
  *  • Env (Hostinger .env of THIS app):
- *      WHATSAPP_GATEWAY_URL=https://wa.dmkmart.com
- *      WHATSAPP_GATEWAY_API_KEY=ak_…        (gateway dashboard → Profile → API key)
- *      WHATSAPP_GATEWAY_SESSION=dmkmart     (session name created in the gateway)
+ *      WHATSAPP_GATEWAY_URL=http://127.0.0.1:3001
+ *      WHATSAPP_GATEWAY_API_KEY=ak_…        (one-time: gateway dashboard via SSH tunnel)
+ *      WHATSAPP_GATEWAY_SESSION=dmkmart     (auto-created on the gateway on first start)
  *
  *  Anti-ban design (10–20 low-volume messages/day):
  *  • every outgoing text is assembled from randomized natural variations by
@@ -150,8 +152,42 @@ function gwErrorHint(code: "not-configured" | "api-key-rejected" | "session-miss
   if (code === "api-key-rejected")
     return "the gateway rejected the API key — re-generate it in the gateway dashboard (Profile → API key) and update WHATSAPP_GATEWAY_API_KEY";
   if (code === "session-missing")
-    return `session "${gatewaySessionName()}" does not exist on the gateway — create it in the gateway dashboard (Sessions → Add), scan the QR, then restart this app`;
+    return `session "${gatewaySessionName()}" does not exist on the gateway yet — click "Start session" below and it will be created automatically`;
   return raw || "gateway error";
+}
+
+/** Fetch the current QR code of our session from the gateway.
+ *  Returns a data:image/png;base64 URL ready for <img>, or null when no QR is
+ *  live (already connected / still starting). One 10s deadline, never throws. */
+async function fetchGatewayQr(sessionId: string): Promise<string | null> {
+  try {
+    const { ok, httpStatus, data } = await gwFetchJson(
+      `/api/sessions/${encodeURIComponent(sessionId)}/qr`,
+      undefined,
+      STATUS_DEADLINE_MS,
+    );
+    if (ok && typeof data.base64 === "string" && data.base64.length > 50) return data.base64;
+    if (httpStatus === 400 && data.connected === true) return null; // linked already
+    return null; // 404 = "QR not available, session connecting" — poll again
+  } catch {
+    return null;
+  }
+}
+
+/** Create the session on the gateway if it does not exist yet (first start).
+ *  POST /api/sessions { name, sessionId } — never throws. */
+async function createGatewaySession(): Promise<boolean> {
+  try {
+    const name = gatewaySessionName();
+    const { ok } = await gwFetchJson(
+      "/api/sessions",
+      { method: "POST", body: JSON.stringify({ name, sessionId: name }) },
+      SEND_DEADLINE_MS,
+    );
+    return ok;
+  } catch {
+    return false;
+  }
 }
 
 /* ── Public API ────────────────────────────────────────────────────────────── */
@@ -173,9 +209,15 @@ export async function getWhatsAppStatus(): Promise<WhatsAppStatusInfo> {
   }
   const { session, error } = await fetchGwSession();
   const status = mapGatewayStatus(session?.status);
+  // While the session is not yet linked, surface the live QR right here in the
+  // admin panel (the gateway rotates it every ~20 s — polling keeps it fresh).
+  const qrDataUrl =
+    session?.sessionId && status !== "connected"
+      ? await fetchGatewayQr(session.sessionId)
+      : null;
   return {
     status,
-    ...base,
+    qrDataUrl,
     phoneNumber: extractPhone(session?.phoneNumber),
     hasSavedSession: Boolean(session),
     gateway: {
@@ -190,11 +232,15 @@ export async function getWhatsAppStatus(): Promise<WhatsAppStatusInfo> {
   };
 }
 
-/** "Connect" from the admin panel → ask the gateway to start our session.
- *  The QR scan itself still happens in the gateway dashboard. */
+/** "Connect" from the admin panel → create the session if missing, then start it.
+ *  The QR then appears directly in /admin/whatsapp (polled from the gateway). */
 export async function connectWhatsApp(): Promise<WhatsAppStatusInfo> {
   if (!gatewayConfigured()) return getWhatsAppStatus();
-  const { session } = await fetchGwSession();
+  let { session, error } = await fetchGwSession();
+  if (!session && error === "session-missing") {
+    await createGatewaySession();
+    ({ session } = await fetchGwSession()); // re-read after creation
+  }
   if (session?.sessionId && mapGatewayStatus(session.status) !== "connected") {
     try {
       await gwFetchJson(`/api/sessions/${encodeURIComponent(session.sessionId)}/start`, { method: "POST" }, SEND_DEADLINE_MS);
