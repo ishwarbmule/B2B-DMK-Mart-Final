@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAdmin, jsonError } from "@/lib/admin-auth";
 import { requireStaff, staffIdentity } from "@/lib/staff-auth";
-import { notifyWithBaileys } from "@/lib/whatsapp";
-import { getOrderStatusMessage } from "@/lib/whatsapp-templates";
+import { dispatchOrderStatus } from "@/lib/whatsapp-dispatch";
 
 export const dynamic = "force-dynamic";
 
@@ -116,13 +115,13 @@ export async function PATCH(req: NextRequest) {
         const phone = cust?.phone || row.phone;
         if (phone) {
           const support = (await db.setting.findUnique({ where: { key: "support_phone" } }))?.value || "";
-          // Anti-ban varied status update — free QR device (Baileys).
-          void notifyWithBaileys(phone, getOrderStatusMessage({
+          // Cloud API template first (official) → free QR device (anti-ban varied text).
+          void dispatchOrderStatus(phone, {
             customerName: row.customerName,
-            orderId: row.invoiceNo,
+            invoiceNo: row.invoiceNo,
             status,
-            trackingNote: support ? `Any query? Call ${support}.` : "",
-          }));
+            help: support,
+          });
         }
       } catch (e) {
         console.warn("[orders] status WhatsApp skipped:", e instanceof Error ? e.message : e);

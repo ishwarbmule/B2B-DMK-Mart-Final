@@ -10,8 +10,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { customerFromReq } from "@/lib/customer-auth";
-import { notifyWithBaileys } from "@/lib/whatsapp";
-import { getOrderPlacedMessage } from "@/lib/whatsapp-templates";
+import { dispatchOrderPlaced } from "@/lib/whatsapp-dispatch";
 import { GUEST_TIER, customerRuleSwap, isHiddenSource, piecesForUnit, unitPriceForLine, round2, isFulfillment, type Fulfillment } from "@/lib/pricing";
 import { beltOfLocation, servingWarehouseFor } from "@/lib/maharashtra";
 import { missingProfileFields } from "@/lib/profile";
@@ -392,16 +391,17 @@ export async function POST(req: NextRequest) {
       data: { action: "CREATE", entity: "order", entityId: order.id, detail: `Web order ${invoiceNo} placed by ${d.customerName} (₹${grandTotal}) — OTP ${otp} — warehouse ${servingWarehouseName || "unassigned"}` },
     });
 
-    // Order confirmation — anti-ban varied text (free QR device first → gateway → SMS → demo).
-    // Honours the checkout opt-in: customers who said no get no auto WhatsApp (admin can still send by hand).
+    // Order confirmation — Cloud API template first (official, always deliverable) →
+    // free QR device (anti-ban varied text). Honours the checkout opt-in: customers
+    // who said no get no auto WhatsApp (admin can still send by hand).
     if (d.waOptIn !== false) {
       try {
-        void notifyWithBaileys(d.phone, getOrderPlacedMessage({
+        void dispatchOrderPlaced(d.phone, {
           customerName: d.customerName,
-          orderId: invoiceNo,
+          invoiceNo,
           totalAmount: grandTotal,
           itemCount: lines.length,
-        }));
+        });
       } catch (e) {
         console.warn("[orders] WhatsApp confirmation skipped:", e instanceof Error ? e.message : e);
       }

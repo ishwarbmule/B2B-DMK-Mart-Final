@@ -33,6 +33,7 @@ type WaStatus = {
   phoneNumber: string;
   hasSavedSession: boolean;
   lastConnectedAt: number | null;
+  cloud?: { configured: boolean; phoneNumberIdMasked: string; graphVersion: string };
 };
 
 const STATUS_META: Record<WaStatus["status"], { label: string; className: string; dot: string }> = {
@@ -150,6 +151,7 @@ export default function WhatsAppQrPage() {
   const s: WaStatus = status ?? { status: "disconnected", qrDataUrl: null, phoneNumber: "", hasSavedSession: false, lastConnectedAt: null };
   const meta = STATUS_META[s.status];
   const connected = s.status === "connected";
+  const cloud = s.cloud;
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -179,6 +181,27 @@ export default function WhatsAppQrPage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
+            {/* Official Meta Cloud API status — the primary channel for automatic flows */}
+            {cloud && (
+              <div className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs ${cloud.configured ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-gray-200 bg-gray-50 text-gray-600"}`}>
+                {cloud.configured ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                    <span>
+                      <b>Official Meta Cloud API active</b> (phone ID {cloud.phoneNumberIdMasked || "set"}, Graph {cloud.graphVersion}) — order placed / status / OTP flows go out through Meta automatically. Free-form test sends still fall back to the QR device below.
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <CircleDashed className="h-4 w-4 shrink-0 text-gray-400" />
+                    <span>
+                      Official Meta Cloud API <b>not configured</b> — everything uses the free QR device below. To switch on the official API, add WHATSAPP_CLOUD_TOKEN + WHATSAPP_CLOUD_PHONE_NUMBER_ID in the Hostinger env (see docs/whatsapp-cloud-setup.md).
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
+
             {connected ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
                 <div className="flex items-center gap-2 text-sm font-medium text-emerald-800">

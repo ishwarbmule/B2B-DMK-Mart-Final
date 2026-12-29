@@ -11,6 +11,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin, jsonError } from "@/lib/admin-auth";
 import { getWhatsAppStatus, connectWhatsApp, disconnectWhatsApp } from "@/lib/whatsapp";
+import { cloudStatus } from "@/lib/whatsapp-cloud";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -18,7 +19,7 @@ export const runtime = "nodejs";
 export async function GET(req: NextRequest) {
   const unauthorized = requireAdmin(req);
   if (unauthorized) return unauthorized;
-  return NextResponse.json({ ok: true, ...getWhatsAppStatus() });
+  return NextResponse.json({ ok: true, ...getWhatsAppStatus(), cloud: cloudStatus() });
 }
 
 export async function POST(req: NextRequest) {

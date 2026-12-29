@@ -21,7 +21,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { requireAdmin, jsonError } from "@/lib/admin-auth";
 import { requireStaff, staffIdentity } from "@/lib/staff-auth";
-import { sendWhatsAppMessage, getWhatsAppStatus } from "@/lib/whatsapp";
+import { dispatchCustomText } from "@/lib/whatsapp-dispatch";
 import { unitPriceForLine, piecesForUnit } from "@/lib/pricing";
 
 export const dynamic = "force-dynamic";
@@ -30,17 +30,13 @@ export const maxDuration = 60;
 function round2(n: number) { return Math.round(n * 100) / 100; }
 function num2(n: number) { return Number(n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 
-/** Manual order texts: free QR device (Baileys) only — WA-CRM gateway removed. */
+/** Manual order texts: Cloud API free-form (24h window) → free QR device (Baileys). */
 async function sendOrderText(phone: string, text: string) {
-  try {
-    if (getWhatsAppStatus().status === "connected") {
-      await sendWhatsAppMessage(phone, text);
-      return { ok: true, demo: false, channel: "WHATSAPP" as const, provider: "BAILEYS" };
-    }
-  } catch (e) {
-    console.warn("[orders-flow] QR device send failed:", e instanceof Error ? e.message : e);
+  const r = await dispatchCustomText(phone, text);
+  if (r.ok) {
+    return { ok: true, demo: false, channel: "WHATSAPP" as const, provider: r.channel === "CLOUD" ? ("CLOUD" as const) : ("BAILEYS" as const) };
   }
-  return { ok: false, demo: true, channel: "DEMO" as const, provider: "OFF" as const, error: "WhatsApp QR device not connected" };
+  return { ok: false, demo: true, channel: "DEMO" as const, provider: "OFF" as const, error: r.error || "WhatsApp not available" };
 }
 
 /** Who is acting — for editedBy / confirmedBy stamps. */

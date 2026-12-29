@@ -2,8 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { normalizeIdentifier, maskIdentifier } from "@/lib/customer-auth";
-import { notifyWithBaileys } from "@/lib/whatsapp";
-import { getForgotPasswordOtpMessage, getLoginOtpMessage } from "@/lib/whatsapp-templates";
+import { dispatchOtp } from "@/lib/whatsapp-dispatch";
 
 export const dynamic = "force-dynamic";
 
@@ -48,18 +47,21 @@ export async function POST(req: NextRequest) {
     data: { identifier: norm.value, code, purpose: cleanPurpose, expiresAt: new Date(Date.now() + OTP_TTL_MS) },
   });
 
-  // Deliver via the free QR device first (fast OTP pacing) → gateway → SMS → demo
-  // (phone identifiers only). The code is returned for the on-screen banner so flows
-  // stay testable: devOtp is hidden only when a real channel actually delivered it.
+  // Deliver via the official Meta Cloud API template first (fast, always deliverable,
+  // no QR needed) → free QR device (fast OTP pacing) — phone identifiers only. The
+  // code is returned for the on-screen banner so flows stay testable: devOtp is
+  // hidden only when a real channel actually delivered it.
   let devOtp: string | null = code;
   if (norm.kind === "phone") {
     try {
       const name = customer.shopName || customer.name;
-      const text = cleanPurpose === "RESET"
-        ? getForgotPasswordOtpMessage({ customerName: name, otp: code, expiryMinutes: OTP_TTL_MS / 60000 })
-        : getLoginOtpMessage({ customerName: name, otp: code, expiryMinutes: OTP_TTL_MS / 60000 });
-      const note = await notifyWithBaileys(norm.value, text, { otp: true });
-      if (note.ok && !note.demo) devOtp = null; // delivered for real — don't show on screen
+      const note = await dispatchOtp(norm.value, {
+        code,
+        customerName: name,
+        purpose: cleanPurpose === "RESET" ? "RESET" : "LOGIN",
+        expiryMinutes: OTP_TTL_MS / 60000,
+      });
+      if (note.ok) devOtp = null; // delivered for real — don't show on screen
     } catch (e) {
       console.warn("[otp] delivery skipped:", e instanceof Error ? e.message : e);
     }

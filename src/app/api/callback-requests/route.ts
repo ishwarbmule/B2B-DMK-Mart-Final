@@ -10,7 +10,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { customerFromReq } from "@/lib/customer-auth";
-import { getWhatsAppStatus, sendWhatsAppMessage } from "@/lib/whatsapp";
+import { dispatchCustomText } from "@/lib/whatsapp-dispatch";
 
 export const dynamic = "force-dynamic";
 
@@ -55,8 +55,8 @@ export async function POST(req: NextRequest) {
       },
     });
 
-    // best-effort manager heads-up via the QR device — never breaks the request
-    if (getWhatsAppStatus().status === "connected" && (body.erpTripId || body.tripNumber)) {
+    // best-effort manager heads-up (Cloud API → free QR device) — never breaks the request
+    if (body.erpTripId || body.tripNumber) {
       try {
         const managers = body.beltCode
           ? await db.warehouseManager.findMany({
@@ -65,10 +65,9 @@ export async function POST(req: NextRequest) {
             })
           : [];
         for (const m of managers) {
-          await sendWhatsAppMessage(
+          await dispatchCustomText(
             m.phone,
             `📞 *Callback request*\n\n${customer.shopName || customer.name} (${customer.city || "—"}, ${customer.phone}) asked for a call about trip ${body.tripNumber || body.erpTripId}. Open the admin Trip Campaigns → Callbacks board.`,
-            { otp: false },
           ).catch(() => {});
         }
       } catch {
