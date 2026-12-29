@@ -136,11 +136,11 @@ export async function processErpTripEvent(eventRowId: string): Promise<{ status:
   try {
     await db.erpTripEvent.update({ where: { id: event.id }, data: { processingStatus: "PROCESSING" } });
 
-    // QR device offline → park everything back to PENDING (no retry burn)
-    if (getWhatsAppStatus().status !== "connected") {
+    // Gateway session offline → park everything back to PENDING (no retry burn)
+    if ((await getWhatsAppStatus()).status !== "connected") {
       await db.erpTripEvent.update({
         where: { id: event.id },
-        data: { processingStatus: "PENDING", processingError: "WhatsApp QR device offline — campaign queued; retry when the device connects or via admin" },
+        data: { processingStatus: "PENDING", processingError: "WhatsApp Gateway session offline — campaign queued; retry when the session connects or via admin" },
       });
       return { status: "PENDING", detail: "device offline — queued" };
     }
@@ -244,7 +244,7 @@ export async function retryFailedSends(campaignId: string): Promise<{ retried: n
   const event = await db.erpTripEvent.findUnique({ where: { id: campaign.tripEventId } });
   if (!event) throw new Error("Trip event missing");
 
-  if (getWhatsAppStatus().status !== "connected") throw new Error("WhatsApp QR device is offline — connect it first (Admin → WhatsApp QR)");
+  if ((await getWhatsAppStatus()).status !== "connected") throw new Error("WhatsApp Gateway session is offline — connect it first (Admin → WhatsApp Gateway)");
 
   const failedLogs = await db.tripNotificationLog.findMany({ where: { campaignId, status: "FAILED" } });
   const towns: string[] = JSON.parse(event.townsJson || "[]");

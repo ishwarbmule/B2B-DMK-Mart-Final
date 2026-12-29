@@ -2,10 +2,10 @@
  * wa-provider.ts — provider abstraction for trip campaigns (and any future
  * bulk-ish WhatsApp feature).
  *
- * The ONLY active provider is DMK Mart's free Baileys QR device
- * (src/lib/whatsapp.ts). WACRM / OpenWA were removed from this codebase by
- * design; the interface below keeps them pluggable again without touching the
- * campaign engine: implement WaProvider and register it here.
+ * The ONLY active provider is the WhatsApp Gateway (WebotApp WhatsGateway pm2 app
+ * on the same VPS) — src/lib/whatsapp.ts now sends through its REST API, so this
+ * adapter works unchanged. Its registry key stays "baileys-qr" for compatibility
+ * with the WA_PROVIDER env default.
  *
  * The QR device cannot send interactive button templates — the adapter renders
  * the buttons as deep-link lines in the body text (spec fallback).

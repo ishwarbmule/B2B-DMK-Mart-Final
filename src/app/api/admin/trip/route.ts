@@ -82,7 +82,7 @@ export async function GET(req: NextRequest) {
       campaigns,
       events,
       callbacks,
-      waStatus: getWhatsAppStatus().status,
+      waStatus: (await getWhatsAppStatus()).status,
       mappingStats: {
         total: await db.customer.count(),
         mapped: await db.customerLocationMapping.count({ where: { beltCode: { not: "UNMAPPED" } } }),
