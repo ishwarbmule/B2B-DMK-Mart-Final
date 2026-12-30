@@ -1,18 +1,16 @@
-/** GET/POST /api/admin/whatsapp — the WhatsApp Gateway connection endpoint.
+/** GET/POST /api/admin/whatsapp — the WhatsApp QR-device connection endpoint (Baileys).
  *
- *  GET   → await getWhatsAppStatus(): { ok, status, phoneNumber, hasSavedSession, gateway: { configured, url, sessionName, sessionStatus, error? } }
- *  POST  → { action: "connect" | "disconnect" } — start/logout the gateway session, returns updated status.
+ *  GET   → getWhatsAppStatus(): { ok, status, qrDataUrl, phoneNumber, hasSavedSession, lastConnectedAt }
+ *  POST  → { action: "connect" | "disconnect" } — start/stop the linked device, returns updated status.
  *
- *  The WhatsApp link itself lives in the separate WhatsGateway pm2 app (port 3001,
- *  https://wa.dmkmart.com) — the admin scans the QR inside the GATEWAY dashboard, not
- *  here. This endpoint only mirrors the session health and can start/logout it.
+ *  The admin UI (/admin/whatsapp) polls GET every 3s while connecting/qr so the rotated
+ *  pairing QR keeps refreshing until the phone links it via WhatsApp → Linked Devices.
  *  Protected by the existing admin Bearer-token check (requireAdmin — HMAC token from
  *  POST /api/admin/login; next-auth is not wired in this project).
  */
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin, jsonError } from "@/lib/admin-auth";
 import { getWhatsAppStatus, connectWhatsApp, disconnectWhatsApp } from "@/lib/whatsapp";
-import { cloudStatus } from "@/lib/whatsapp-cloud";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -20,7 +18,7 @@ export const runtime = "nodejs";
 export async function GET(req: NextRequest) {
   const unauthorized = requireAdmin(req);
   if (unauthorized) return unauthorized;
-  return NextResponse.json({ ok: true, ...(await getWhatsAppStatus()), cloud: cloudStatus() });
+  return NextResponse.json({ ok: true, ...getWhatsAppStatus() });
 }
 
 export async function POST(req: NextRequest) {

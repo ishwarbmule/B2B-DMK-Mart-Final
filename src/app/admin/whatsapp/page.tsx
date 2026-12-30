@@ -1,27 +1,25 @@
 "use client";
 
 /**
- * /admin/whatsapp — WhatsApp Gateway connection (WhatsGateway, separate pm2 app).
+ * /admin/whatsapp — WhatsApp QR device connection (Baileys, WhatsApp-Web style).
  *
- * The WhatsApp link lives in the WhatsGateway app on this server (127.0.0.1:3001,
- * nothing public). THIS page does the QR linking exactly like the old QR device:
- * press "Start session" → the QR appears here → scan it with the business phone
- * (WhatsApp → Settings → Linked devices) → badge turns green.
- * It also keeps the test-send form and can logout the session.
+ * 1. Click "Generate QR Code" → the server starts a Baileys socket and emits a pairing QR.
+ * 2. Scan it from YOUR phone: WhatsApp → Settings → Linked Devices → Link a device.
+ * 3. The session keys persist in whatsapp_auth/ (git-ignored) — restarts and rebuilds
+ *    keep the pairing; only a phone-side unlink needs a fresh scan.
+ * 4. Once connected, all 4 automatic flows (order placed / status change / forgot-password
+ *    OTP / login OTP) send free through this device with anti-ban message variation, and
+ *    the manual sends in Orders / Customers go through it too.
  *
- * Once connected, all 4 automatic flows (order placed / status change / forgot-
- * password OTP / login OTP) send through the gateway with anti-ban message
- * variation, and the manual sends in Orders / Customers go through it too.
- *
- * While NOT connected the page polls GET /api/admin/whatsapp every 3 seconds;
- * polling stops as soon as the session reports connected.
+ * While connecting/QR the page polls GET /api/admin/whatsapp every 3 seconds so the
+ * rotated QR stays fresh; polling stops as soon as the device is connected.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
   QrCode, RefreshCcw, ShieldCheck, Smartphone, Unplug, ArrowLeft,
-  SendHorizontal, CheckCircle2, CircleDashed, ExternalLink, Power,
+  SendHorizontal, ScanLine, CheckCircle2, CircleDashed, KeyRound,
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -35,14 +33,6 @@ type WaStatus = {
   phoneNumber: string;
   hasSavedSession: boolean;
   lastConnectedAt: number | null;
-  gateway?: {
-    configured: boolean;
-    url: string;
-    sessionName: string;
-    sessionStatus: string;
-    error?: string;
-  };
-  cloud?: { configured: boolean; phoneNumberIdMasked: string; graphVersion: string };
 };
 
 const STATUS_META: Record<WaStatus["status"], { label: string; className: string; dot: string }> = {
@@ -52,7 +42,7 @@ const STATUS_META: Record<WaStatus["status"], { label: string; className: string
   connected: { label: "Connected", className: "bg-emerald-50 text-emerald-700 border-emerald-200", dot: "bg-emerald-500" },
 };
 
-export default function WhatsAppGatewayPage() {
+export default function WhatsAppQrPage() {
   const [token, setToken] = useState<string | null>(null);
   const [checkedAuth, setCheckedAuth] = useState(false);
   const [status, setStatus] = useState<WaStatus | null>(null);
@@ -80,7 +70,7 @@ export default function WhatsAppGatewayPage() {
     }
   }, [token]);
 
-  // Poll every 3s while NOT connected; stop polling once connected.
+  // Poll every 3s while NOT connected; stop polling once connected (spec).
   useEffect(() => {
     if (!token) return;
     refresh();
@@ -104,8 +94,8 @@ export default function WhatsAppGatewayPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
       setStatus(data);
-      if (action === "connect") toast.success("Start signal sent to the gateway — check the session status");
-      if (action === "disconnect") toast.info("Logout sent to the gateway — re-scan in its dashboard to link again");
+      if (action === "connect") toast.success("Starting WhatsApp session — scan the QR with your phone");
+      if (action === "disconnect") toast.info("WhatsApp device disconnected");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Action failed");
     } finally {
@@ -144,7 +134,7 @@ export default function WhatsAppGatewayPage() {
       <div className="flex min-h-screen items-center justify-center bg-gray-50 p-4">
         <Card className="w-full max-w-sm text-center">
           <CardHeader>
-            <CardTitle className="flex items-center justify-center gap-2"><QrCode className="h-5 w-5" /> WhatsApp Gateway</CardTitle>
+            <CardTitle className="flex items-center justify-center gap-2"><QrCode className="h-5 w-5" /> WhatsApp QR</CardTitle>
             <CardDescription>Sign in to the admin portal first.</CardDescription>
           </CardHeader>
           <CardContent>
@@ -157,20 +147,9 @@ export default function WhatsAppGatewayPage() {
     );
   }
 
-  const s: WaStatus = status ?? {
-    status: "disconnected",
-    qrDataUrl: null,
-    phoneNumber: "",
-    hasSavedSession: false,
-    lastConnectedAt: null,
-    gateway: { configured: false, url: "", sessionName: "dmkmart", sessionStatus: "" },
-  };
-  // While a QR is on screen the badge shows the QR state, not "Disconnected".
-  const meta = STATUS_META[s.qrDataUrl ? "qr" : s.status];
+  const s: WaStatus = status ?? { status: "disconnected", qrDataUrl: null, phoneNumber: "", hasSavedSession: false, lastConnectedAt: null };
+  const meta = STATUS_META[s.status];
   const connected = s.status === "connected";
-  const gw = s.gateway ?? { configured: false, url: "", sessionName: "dmkmart", sessionStatus: "" };
-  const cloud = s.cloud;
-  const gwUrlIsInternal = /^(https?:\/\/)?(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(gw.url || "");
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -178,7 +157,7 @@ export default function WhatsAppGatewayPage() {
       <div className="sticky top-0 z-40 flex h-14 items-center justify-between border-b border-black bg-black px-4">
         <div className="flex items-center gap-2">
           <QrCode className="h-5 w-5 text-green-400" />
-          <p className="text-[14px] font-semibold text-white">DMK Mart <span className="text-yellow-400">WhatsApp Gateway</span></p>
+          <p className="text-[14px] font-semibold text-white">DMK Mart <span className="text-yellow-400">WhatsApp QR</span></p>
         </div>
         <Button asChild size="sm" variant="outline" className="border-gray-700 bg-transparent text-gray-300 hover:bg-gray-900 hover:text-white">
           <Link href="/admin"><ArrowLeft className="h-4 w-4" /> Admin panel</Link>
@@ -191,10 +170,8 @@ export default function WhatsAppGatewayPage() {
           <CardHeader>
             <div className="flex items-center justify-between gap-3">
               <div>
-                <CardTitle className="flex items-center gap-2"><Smartphone className="h-5 w-5" /> WhatsApp Gateway</CardTitle>
-                <CardDescription>
-                  Press <b>Start session</b>, scan the QR here with the business number — every automatic message then goes out through it.
-                </CardDescription>
+                <CardTitle className="flex items-center gap-2"><Smartphone className="h-5 w-5" /> Device connection</CardTitle>
+                <CardDescription>Link your own WhatsApp number once — every automatic message then goes out free, like WhatsApp Web.</CardDescription>
               </div>
               <Badge variant="outline" className={`gap-1.5 ${meta.className}`}>
                 <span className={`h-2 w-2 rounded-full ${meta.dot}`} /> {meta.label}
@@ -202,102 +179,60 @@ export default function WhatsAppGatewayPage() {
             </div>
           </CardHeader>
           <CardContent className="space-y-4">
-            {/* Official Meta Cloud API status — optional higher-priority channel */}
-            {cloud && (
-              <div className={`flex items-center gap-2 rounded-xl border px-4 py-2.5 text-xs ${cloud.configured ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-gray-200 bg-gray-50 text-gray-600"}`}>
-                {cloud.configured ? (
-                  <>
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
-                    <span>
-                      <b>Official Meta Cloud API active</b> (phone ID {cloud.phoneNumberIdMasked || "set"}, Graph {cloud.graphVersion}) — order placed / status / OTP flows go out through Meta automatically. Everything else falls back to the gateway.
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <CircleDashed className="h-4 w-4 shrink-0 text-gray-400" />
-                    <span>
-                      Official Meta Cloud API <b>not configured</b> — everything uses the WhatsApp Gateway below.
-                    </span>
-                  </>
-                )}
-              </div>
-            )}
-
-            {!gw.configured && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
-                <p className="font-semibold">WhatsApp Gateway is not configured on this server yet.</p>
-                <p className="mt-1 leading-relaxed">
-                  Add <b>WHATSAPP_GATEWAY_URL</b> and <b>WHATSAPP_GATEWAY_API_KEY</b> to the Hostinger env, then restart the app.
-                  Full steps: docs/whatsgateway-setup.md — install the gateway, create the <b>{gw.sessionName}</b> session, scan the QR, generate the API key.
-                </p>
-              </div>
-            )}
-
-            {gw.configured && gw.error && (
-              <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">
-                <p className="font-semibold">Gateway problem</p>
-                <p className="mt-1 leading-relaxed">{gw.error}</p>
-              </div>
-            )}
-
             {connected ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
                 <div className="flex items-center gap-2 text-sm font-medium text-emerald-800">
                   <CheckCircle2 className="h-4 w-4" />
-                  Session <span className="font-mono">{gw.sessionName}</span> is live on the gateway
+                  Linked as <span className="font-mono">+91 {s.phoneNumber.slice(0, 5)} {s.phoneNumber.slice(5)}</span>
                 </div>
                 <div className="flex gap-2">
                   <Button size="sm" variant="outline" onClick={refresh} disabled={busy}><RefreshCcw className="h-4 w-4" /> Refresh</Button>
-                  <Button size="sm" variant="destructive" onClick={() => act("disconnect")} disabled={busy}><Unplug className="h-4 w-4" /> Logout session</Button>
+                  <Button size="sm" variant="destructive" onClick={() => act("disconnect")} disabled={busy}><Unplug className="h-4 w-4" /> Disconnect</Button>
                 </div>
               </div>
-            ) : gw.configured ? (
-              <div className="space-y-3">
-                {s.qrDataUrl ? (
-                  <div className="flex flex-col items-center gap-3 rounded-xl border border-blue-300 bg-blue-50/70 px-4 py-5">
-                    <p className="text-sm font-semibold text-blue-900">Scan this QR with the business WhatsApp</p>
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={s.qrDataUrl}
-                      alt="WhatsApp linking QR — refreshes automatically"
-                      className="h-64 w-64 rounded-lg border-4 border-white bg-white shadow-sm"
-                    />
-                    <p className="text-xs leading-relaxed text-blue-900">
-                      On the business phone: <b>WhatsApp → Settings → Linked devices → Link a device</b> — point the camera here.
-                      The QR refreshes by itself every few seconds; if it expires, press <b>Refresh</b>.
-                    </p>
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-900">
-                    Press <b>Start session</b> — the linking QR appears right here in 5–15 seconds.
-                  </div>
-                )}
-                <div className="flex flex-wrap items-center gap-3">
-                  {gw.url && !gwUrlIsInternal && (
-                    <Button asChild className="bg-emerald-600 text-white hover:bg-emerald-700">
-                      <a href={gw.url} target="_blank" rel="noreferrer"><ExternalLink className="h-4 w-4" /> Open WhatsApp Gateway dashboard</a>
+            ) : (
+              <div className="space-y-4">
+                {s.status === "disconnected" && (
+                  <div className="flex flex-col items-start gap-3">
+                    <Button onClick={() => act("connect")} disabled={busy} className="bg-emerald-600 text-white hover:bg-emerald-700">
+                      <QrCode className="h-4 w-4" /> {busy ? "Starting…" : "Generate QR Code"}
                     </Button>
-                  )}
-                  <Button variant="outline" onClick={() => act("connect")} disabled={busy}>
-                    <Power className="h-4 w-4" /> {busy ? "Working…" : "Start session"}
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={refresh} disabled={busy}><RefreshCcw className="h-4 w-4" /> Refresh</Button>
-                </div>
-                {gwUrlIsInternal && (
-                  <p className="text-xs text-gray-500">
-                    The gateway itself runs privately inside this server (no public URL). Its extra tools —
-                    chat inbox, broadcasts, auto-replies — can be reached once via an SSH tunnel (see docs/whatsgateway-setup.md).
-                  </p>
+                    {s.hasSavedSession && (
+                      <p className="flex items-center gap-1.5 text-xs text-gray-500">
+                        <KeyRound className="h-3.5 w-3.5" /> A previously linked session was found — reconnecting usually restores it without a new scan.
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {(s.status === "connecting" || s.status === "qr") && (
+                  <div className="flex flex-col items-center gap-4 rounded-xl border border-blue-200 bg-blue-50/60 px-4 py-6">
+                    {s.qrDataUrl ? (
+                      <div className="rounded-xl bg-white p-3 shadow-sm">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={s.qrDataUrl} alt="WhatsApp pairing QR — scan from your phone" className="h-[260px] w-[260px]" />
+                      </div>
+                    ) : (
+                      <div className="flex h-[260px] w-[260px] items-center justify-center rounded-xl border border-dashed border-blue-300 text-sm text-blue-600">
+                        <span className="flex items-center gap-2"><CircleDashed className="h-4 w-4 animate-spin" /> Preparing QR…</span>
+                      </div>
+                    )}
+                    <div className="text-center text-sm">
+                      <p className="flex items-center justify-center gap-1.5 font-medium text-gray-800"><ScanLine className="h-4 w-4" /> Scan with your phone</p>
+                      <p className="mt-1 text-xs text-gray-500">Open WhatsApp → Settings → <b>Linked Devices</b> → Link a device. The QR refreshes automatically — keep this page open.</p>
+                    </div>
+                    <Button size="sm" variant="ghost" onClick={() => act("disconnect")} disabled={busy}><Unplug className="h-4 w-4" /> Cancel</Button>
+                  </div>
                 )}
               </div>
-            ) : null}
+            )}
 
             <div className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-xs leading-relaxed text-gray-600">
               <p className="flex items-center gap-1.5 font-semibold text-gray-700"><ShieldCheck className="h-3.5 w-3.5" /> Ban-risk protection built in</p>
               <p className="mt-1">
                 Every automatic message is assembled from randomized natural greetings / phrasings / closings and is sent after a
-                human-like pause (0.8–2 s; OTPs 0.5–1.2 s) — two consecutive messages are never identical. The gateway adds its own
-                antispam and batching for campaigns. Keep bulk sends to opted-in B2B customers only.
+                human-like pause (0.8–2 s; OTPs 0.5–1.2 s) — two consecutive messages are never identical. Designed for the current
+                low volume (10–20 messages/day). Avoid forwarding the same text to many chats manually from this number.
               </p>
             </div>
           </CardContent>
@@ -307,7 +242,7 @@ export default function WhatsAppGatewayPage() {
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2"><SendHorizontal className="h-5 w-5" /> Send test message</CardTitle>
-            <CardDescription>Prove the connection end-to-end — the message arrives from the gateway number.</CardDescription>
+            <CardDescription>Prove the connection end-to-end — the message arrives from your linked number.</CardDescription>
           </CardHeader>
           <CardContent>
             <form onSubmit={sendTest} className="space-y-3">
@@ -321,13 +256,13 @@ export default function WhatsAppGatewayPage() {
                 <Input
                   value={testMessage}
                   onChange={(e) => setTestMessage(e.target.value)}
-                  placeholder="Message text — e.g. Hello from DMK Mart!"
+                  placeholder="Message text — e.g. Hello from DMK Mart WhatsApp QR!"
                 />
               </div>
               <Button type="submit" disabled={!connected || sending || busy}>
                 {sending ? "Sending…" : "Send test message"}
               </Button>
-              {!connected && <p className="text-xs text-gray-500">Connect the gateway session first — the test send unlocks automatically.</p>}
+              {!connected && <p className="text-xs text-gray-500">Connect the device first — the test send unlocks automatically.</p>}
             </form>
           </CardContent>
         </Card>
@@ -335,7 +270,7 @@ export default function WhatsAppGatewayPage() {
         {/* wired flows */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Automatic flows using this gateway</CardTitle>
+            <CardTitle className="text-base">Automatic flows using this device</CardTitle>
             <CardDescription>All four fire with anti-ban variation and never block the customer flow.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-2 text-sm sm:grid-cols-2">
