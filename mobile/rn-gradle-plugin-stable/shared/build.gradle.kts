@@ -15,7 +15,11 @@ plugins {
   alias(libs.plugins.ktfmt)
 }
 
-repositories { mavenCentral() }
+repositories {
+    maven("https://maven.aliyun.com/repository/public")
+    maven("https://maven.aliyun.com/repository/google")
+    mavenCentral()
+}
 
 group = "com.facebook.react"
 
@@ -29,7 +33,7 @@ dependencies {
 
 java { targetCompatibility = JavaVersion.VERSION_11 }
 
-kotlin { jvmToolchain(17) }
+kotlin { jvmToolchain(21) }
 
 tasks.withType<KotlinCompile>().configureEach {
   compilerOptions {

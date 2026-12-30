@@ -1,3 +1,11 @@
+buildscript {
+    repositories {
+        maven { url = uri("https://maven.aliyun.com/repository/public") }
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
 /*
  * Copyright (c) Meta Platforms, Inc. and affiliates.
  *

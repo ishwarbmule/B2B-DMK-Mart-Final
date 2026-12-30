@@ -15,7 +15,11 @@ plugins {
   alias(libs.plugins.ktfmt)
 }
 
-repositories { mavenCentral() }
+repositories {
+    maven("https://maven.aliyun.com/repository/public")
+    maven("https://maven.aliyun.com/repository/google")
+    mavenCentral()
+}
 
 group = "com.facebook.react"
 

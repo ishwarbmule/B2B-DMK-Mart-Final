@@ -127,3 +127,9 @@ mobile/android/local.properties
 mobile/android/.gradle/
 mobile/android/build/
 mobile/android/app/build/
+
+# local build toolchain + sandbox helpers (never commit)
+android-build/
+mobile/react-native.config.js
+mobile/android/local.properties
+.probe

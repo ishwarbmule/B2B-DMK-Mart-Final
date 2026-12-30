@@ -88,8 +88,8 @@ android {
         applicationId "com.dmkmart.b2b"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 4
-        versionName "1.0.2"
+        versionCode 5
+        versionName "1.0.3"
     }
     // DMK Mart release signing — keystore.properties sits next to this file.
     // (Testing-phase key committed to the repo; rotate to CI secrets before the Play Store release.)
