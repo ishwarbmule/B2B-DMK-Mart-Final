@@ -46,7 +46,6 @@ export const LIVE_TEXTS: LiveTextDef[] = [
   /* Homepage — section headings & sublines. These are FALLBACKS: a title set in the
      Homepage Editor (v2) always wins; the live overlay edits these defaults when no
      admin title is configured. */
-  { key: "home.sec.brandStrip.title", page: "home", label: "Section — Shop by Brand (title)", value: "Shop by Brand" },
   { key: "home.sec.categoryGrid.title", page: "home", label: "Section — Shop by Category (title)", value: "Shop by Category" },
   { key: "home.sec.categoryGrid.sub", page: "home", label: "Section — Shop by Category (subtext)", value: "All wholesale departments in one row — tap to browse" },
   { key: "home.sec.deals.title", page: "home", label: "Section — Deals of the Day (title)", value: "Deals of the Day" },

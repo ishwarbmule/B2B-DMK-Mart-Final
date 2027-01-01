@@ -10,6 +10,9 @@ ndkVersion = "27.1.12297006"
         kspVersion = "2.2.10-2.0.2"   // align with AGP 9.2.1 kotlin-stdlib 2.2.10
     }
     repositories {
+        // Aliyun central mirror first — see rn-gradle-plugin-stable/settings.gradle.kts
+        maven { url "https://maven.aliyun.com/repository/central" }
+        maven { url "https://maven.aliyun.com/repository/public" }
         google()
         mavenCentral()
     }

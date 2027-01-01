@@ -31,15 +31,7 @@ import { endpoints, type Customer } from "../lib/api";
 import { Btn, C, ErrorNote, Spacing, styles as ui } from "../components/ui";
 import { useApp } from "../store/app";
 import { cdn } from "../lib/img";
-
-/** minimal shape of the host geolocation provider (RN bridges navigator.geolocation) */
-type GeoProvider = {
-  getCurrentPosition: (
-    ok: (pos: { coords: { latitude: number; longitude: number } }) => void,
-    err: () => void,
-    opts?: { enableHighAccuracy?: boolean; timeout?: number; maximumAge?: number },
-  ) => void;
-};
+import Geolocation from "@react-native-community/geolocation";
 
 async function gpsOnce(): Promise<{ lat: number; lng: number } | null> {
   try {
@@ -52,13 +44,11 @@ async function gpsOnce(): Promise<{ lat: number; lng: number } | null> {
       });
       if (perm !== PermissionsAndroid.RESULTS.GRANTED) return null;
     }
-    const geo = (globalThis as { navigator?: { geolocation?: GeoProvider } }).navigator?.geolocation;
-    if (!geo) return null;
     return await new Promise((resolve) => {
-      geo.getCurrentPosition(
+      Geolocation.getCurrentPosition(
         (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
         () => resolve(null),
-        { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
       );
     });
   } catch {

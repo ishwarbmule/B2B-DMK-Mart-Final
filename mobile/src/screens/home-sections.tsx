@@ -63,7 +63,6 @@ export type SectionCfg = {
 /** Same section list + order as the web HOME_SECTIONS (homepage editor). */
 export const HOME_SECTION_IDS = [
   "offerHero",
-  "brandStrip",
   "categoryGrid",
   "dealsRail",
   "tabbedShowcase",
@@ -339,52 +338,6 @@ export function HeroSliderSection({ catalog, openList, nav }: { catalog: Catalog
           ))}
         </View>
       ) : null}
-    </View>
-  );
-}
-
-/* ─────────────── 2 · brandStrip — Shop by Brand ─────────────── */
-export function BrandStripSection({
-  catalog,
-  cfg,
-  t,
-  openList,
-  nav,
-}: {
-  catalog: Catalog;
-  cfg: SectionCfg;
-  t: TextFn;
-  openList: OpenList;
-  nav: Nav;
-}) {
-  const brands = (catalog.brands ?? []).slice(0, 16);
-  if (!brands.length) return null;
-  return (
-    <View>
-      <SectionHeader
-        cfg={cfg}
-        icon="🏭"
-        title={cfg.title || t("home.sec.brandStrip.title", "Shop by Brand")}
-        right="View all brands →"
-        onRight={() => nav.navigate("Companies")}
-      />
-      <View style={sh.brandGrid}>
-        {brands.map((b: Brand) => (
-          <Pressable key={b.id} style={sh.brandCard} onPress={() => openList({ brand: b.slug }, b.name)}>
-            <View style={{ height: 56, width: 56, alignItems: "center", justifyContent: "center" }}>
-              {cdn(b.logo, 120) ? (
-                <Image source={{ uri: cdn(b.logo, 120) }} style={{ width: 56, height: 56 }} resizeMode="contain" />
-              ) : (
-                <Text style={{ fontSize: 18, fontWeight: "900", color: "#D1D5DB" }}>{b.name.slice(0, 2).toUpperCase()}</Text>
-              )}
-            </View>
-            <Text style={{ fontSize: 11, fontWeight: "800", color: "#1F2937", marginTop: 8 }} numberOfLines={1}>
-              {b.name}
-            </Text>
-            <Text style={{ fontSize: 10, color: "#9CA3AF" }}>{b._count?.products ?? 0} SKUs</Text>
-          </Pressable>
-        ))}
-      </View>
     </View>
   );
 }

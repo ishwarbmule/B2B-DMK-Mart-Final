@@ -1,0 +1,67 @@
+name: Build Android AAB
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "mobile/**"
+      - ".github/workflows/build-android.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install mobile dependencies
+        run: npm ci --no-audit --no-fund
+        working-directory: mobile
+
+      - name: Build signed release bundle (AAB)
+        run: ./gradlew bundleRelease --no-daemon -Porg.gradle.workers.max=2 -Pkotlin.compiler.execution.strategy=in-process
+        working-directory: mobile/android
+
+      - name: Rename AAB
+        run: |
+          mkdir -p out
+          cp app/build/outputs/bundle/release/app-release.aab out/dmkmart-1.0.3-vc5.aab
+          ls -la out
+        working-directory: mobile/android
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dmkmart-1.0.3-vc5-aab
+          path: mobile/android/out/dmkmart-1.0.3-vc5.aab
+          retention-days: 30
+
+      - name: Publish to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: dmkmart-v1.0.3
+          name: DMK Mart B2B v1.0.3 (versionCode 5)
+          body: |
+            Release bundle for Google Play upload.
+            - versionCode 5, versionName 1.0.3
+            - Signed with the DMK Mart upload key (mobile/android/app/dmkmart-release.keystore)
+            - Changes: removed "Shop by Brand" home section, fixed location permission ("Location unavailable")
+          files: mobile/android/out/dmkmart-1.0.3-vc5.aab
+          overwrite_files: true

@@ -23,6 +23,7 @@ import {
 import { endpoints } from "../lib/api";
 import { useApp } from "../store/app";
 import { Btn, C, ErrorNote, Spacing, styles as ui } from "../components/ui";
+import Geolocation from "@react-native-community/geolocation";
 
 const TYPES = [
   { key: "RETAILER", label: "Retailer" },
@@ -31,16 +32,10 @@ const TYPES = [
   { key: "DISTRIBUTOR", label: "Distributor" },
 ];
 
-/** minimal shape of the host geolocation provider (RN bridges navigator.geolocation) */
-type GeoProvider = {
-  getCurrentPosition: (
-    ok: (p: { coords: { latitude: number; longitude: number } }) => void,
-    err?: (e: unknown) => void,
-    opts?: { enableHighAccuracy?: boolean; timeout?: number; maximumAge?: number },
-  ) => void;
-};
-
-/** device GPS — one-shot, never blocks signup (permission denial → null) */
+/** device GPS — one-shot, never blocks signup (permission denial → null).
+ *  Uses @react-native-community/geolocation — RN 0.86+ no longer exposes
+ *  navigator.geolocation, the old lookup always returned null ("Location
+ *  unavailable"). The manifest already declares ACCESS_FINE_LOCATION. */
 async function gpsOnce(): Promise<{ lat: number; lng: number; source: "GPS" | "MAP" } | null> {
   try {
     if (Platform.OS === "android") {
@@ -52,13 +47,11 @@ async function gpsOnce(): Promise<{ lat: number; lng: number; source: "GPS" | "M
       });
       if (perm !== PermissionsAndroid.RESULTS.GRANTED) return null;
     }
-    const geo = (globalThis as { navigator?: { geolocation?: GeoProvider } }).navigator?.geolocation;
-    if (!geo) return null;
     return await new Promise((resolve) => {
-      geo.getCurrentPosition(
+      Geolocation.getCurrentPosition(
         (pos) => resolve({ lat: pos.coords.latitude, lng: pos.coords.longitude, source: "GPS" }),
         () => resolve(null),
-        { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 },
+        { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 },
       );
     });
   } catch {

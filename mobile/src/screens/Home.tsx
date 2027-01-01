@@ -4,7 +4,7 @@
  * Order / visibility / titles / colours come from the admin Homepage Editor
  * (Website Management → Homepage Editor → settings.home_sections) — the exact
  * same JSON the website parses. Every section below mirrors the web one:
- *   offerHero · brandStrip · categoryGrid · dealsRail (+coupon ticker) ·
+ *   offerHero · categoryGrid · dealsRail (+coupon ticker) ·
  *   tabbedShowcase · adsStrip · allProducts · deptCards · trustStrip · howItWorks
  * plus the automatic offer banner + sale marquee from Offers & Campaigns.
  * The greeting header + search stand in for the site's mobile header bar.
@@ -17,7 +17,6 @@ import { C, Spacing, styles as ui } from "../components/ui";
 import {
   AdsStripSection,
   AllProductsSection,
-  BrandStripSection,
   CategoryGridSection,
   DealsRailSection,
   DeptCardsSection,
@@ -120,9 +119,6 @@ export function HomeScreen({ navigation }: { navigation: { navigate: (s: string,
             switch (s.id) {
               case "offerHero":
                 el = <HeroSliderSection catalog={catalog} openList={openList} nav={navigation} />;
-                break;
-              case "brandStrip":
-                el = <BrandStripSection catalog={catalog} cfg={s} t={t} openList={openList} nav={navigation} />;
                 break;
               case "categoryGrid":
                 el = <CategoryGridSection catalog={catalog} cfg={s} t={t} openList={openList} />;

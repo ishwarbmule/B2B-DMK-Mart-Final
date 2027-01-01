@@ -92,16 +92,12 @@ internal object DependencyUtils {
             }
           }
         }
-        repositories.mavenCentral { repo ->
-          // We don't want to fetch JSC from Maven Central as there are older versions there.
-          repo.content { it.excludeGroup("org.webkit") }
-
-          // If the user provided a react.internal.mavenLocalRepo, do not attempt to load
-          // anything from Maven Central that is react related.
-          if (hasProperty(INTERNAL_REACT_NATIVE_MAVEN_LOCAL_REPO)) {
-            repo.content { it.excludeGroup("com.facebook.react") }
-          }
-        }
+        // Aliyun mirrors first — Maven Central rate-limits some build
+        // environments with HTTP 429, which aborts Gradle resolution instead
+        // of failing over. These are full mirrors of Maven Central, which is
+        // therefore omitted entirely from the repository list.
+        mavenRepoFromUrl("https://maven.aliyun.com/repository/central")
+        mavenRepoFromUrl("https://maven.aliyun.com/repository/public")
         repositories.google { repo ->
           repo.content {
             // We don't want to fetch JSC or React from Google

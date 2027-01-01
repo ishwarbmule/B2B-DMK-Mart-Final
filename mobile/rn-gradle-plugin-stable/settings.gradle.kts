@@ -7,9 +7,15 @@
 
 pluginManagement {
   repositories {
-    mavenCentral()
+    // Aliyun central mirror first — Maven Central (repo1.maven.org) rate-limits
+    // some build environments with HTTP 429, which aborts Gradle resolution
+    // even when later repositories could serve the artifact.
+    maven { url = uri("https://maven.aliyun.com/repository/central") }
+    maven { url = uri("https://maven.aliyun.com/repository/public") }
+    maven { url = uri("https://maven.aliyun.com/repository/google") }
     google()
     gradlePluginPortal()
+    mavenCentral()
   }
 }
 

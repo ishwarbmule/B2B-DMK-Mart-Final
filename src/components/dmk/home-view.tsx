@@ -25,7 +25,6 @@ const secColor = (c?: string) => (c || undefined) as string | undefined;
 
 export const HOME_SECTIONS: { id: string; label: string; hasTitle: boolean; hasSub: boolean }[] = [
   { id: "offerHero", label: "Offer Hero (auto from Offers)", hasTitle: false, hasSub: false },
-  { id: "brandStrip", label: "Shop by Brand", hasTitle: true, hasSub: false },
   { id: "categoryGrid", label: "Shop by Category", hasTitle: true, hasSub: true },
   { id: "dealsRail", label: "Deals of the Day", hasTitle: true, hasSub: true },
   { id: "tabbedShowcase", label: "Product Showcase (tabs)", hasTitle: false, hasSub: false },
@@ -277,37 +276,6 @@ function CollageImg({ seed }: { seed: string }) {
   }, [seed]);
   const src = srcs[Math.abs(seed.charCodeAt(0) * 7) % Math.max(1, srcs.length)] || "/dmk-logo.png";
   return <Image src={src} alt="DMK Mart products" fill sizes="200px" className="object-cover" unoptimized />;
-}
-
-/* ─────────────── Brand strip ─────────────── */
-function BrandStrip({ cfg, title }: { cfg?: HomeSectionCfg; title?: string }) {
-  const catalog = useCatalog();
-  const brands = (catalog?.brands ?? []).slice(0, 16);
-  return (
-    <section>
-      <div className={`mb-3 flex items-center justify-between`}>
-        <h2 className={`flex items-center gap-2 ${secSize(cfg?.size)} font-black`} style={{ color: secColor(cfg?.color) }}>
-          <Building2 className="h-5 w-5 text-yellow-500" /> {title || <LiveText k="home.sec.brandStrip.title" />}
-        </h2>
-        <Link href="/brands" className="text-xs font-bold text-yellow-600 hover:underline">View all brands →</Link>
-      </div>
-      <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-8">
-        {brands.map((b) => (
-          <Link key={b.id} href={`/brand/${b.slug}`} className="group flex flex-col items-center gap-2 rounded-2xl border bg-white p-3 transition hover:border-yellow-400 hover:shadow-md">
-            <span className="flex h-14 w-14 items-center justify-center overflow-hidden">
-              {b.logo ? (
-                <Image src={b.logo} alt={b.name} width={56} height={56} className="h-14 w-14 object-contain transition group-hover:scale-110" unoptimized />
-              ) : (
-                <span className="text-lg font-black text-gray-300">{b.name.slice(0, 2).toUpperCase()}</span>
-              )}
-            </span>
-            <span className="line-clamp-1 text-[11px] font-bold text-gray-800">{b.name}</span>
-            <span className="text-[10px] text-gray-400">{b._count?.products ?? 0} SKUs</span>
-          </Link>
-        ))}
-      </div>
-    </section>
-  );
 }
 
 /* ─────────────── Shop by Category (image cards, before Deals of the Day) ─────────────── */
@@ -820,7 +788,6 @@ export function HomeView() {
         if (!s.visible) return null;
         switch (s.id) {
           case "offerHero": return <OfferHero key={s.id} />;
-          case "brandStrip": return <BrandStrip key={s.id} cfg={s} title={s.title} />;
           case "categoryGrid": return <CategoryGrid key={s.id} cfg={s} title={s.title} sub={s.sub} />;
           case "dealsRail": return (
             <div key={s.id} className="space-y-8">
