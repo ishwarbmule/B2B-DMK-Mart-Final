@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
+import { LEGAL_FALLBACKS } from "@/lib/legal-fallback";
 import { StoreChrome } from "@/components/dmk/store-chrome";
 import {
   ShieldCheck, MessageCircle, Phone, Mail, MapPin, Clock, Info,
@@ -13,8 +14,36 @@ import {
 export const dynamic = "force-static";
 export const revalidate = 60;
 
-async function getPage(slug: string) {
-  return db.page.findFirst({ where: { slug, active: true } });
+/** Shape of a CMS page as the renderer uses it. */
+type CmsPageData = {
+  slug: string;
+  title: string;
+  type: string;
+  metaTitle: string | null;
+  metaDescription: string | null;
+  keywords: string | null;
+  blocks: string | null;
+};
+
+async function getPage(slug: string): Promise<CmsPageData | null> {
+  const live = await db.page.findFirst({ where: { slug, active: true } });
+  if (live) return live;
+  // PLAY STORE GUARANTEE: privacy-policy / terms-and-conditions /
+  // refund-returns-policy are declared to Google as public URLs. If the DB
+  // record is missing or deactivated these MUST still return HTTP 200 with
+  // full content, otherwise Play review fails with "Privacy policy page
+  // returns a page not found error". Fall back to the built-in copy.
+  const fb = LEGAL_FALLBACKS[slug];
+  if (!fb) return null;
+  return {
+    slug: fb.slug,
+    title: fb.title,
+    type: "LEGAL",
+    metaTitle: fb.metaTitle,
+    metaDescription: fb.metaDescription,
+    keywords: fb.keywords,
+    blocks: JSON.stringify(fb.blocks),
+  };
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {

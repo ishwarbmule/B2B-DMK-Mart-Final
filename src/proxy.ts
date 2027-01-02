@@ -1,16 +1,21 @@
 /**
  * Login-first storefront gate (the owner's rule: this website is ONLY for DMK
  * Mart customers — NOTHING is visible without a session: the homepage, catalog,
- * product pages AND every content page (About Us, Contact Us, Terms, Privacy…)
- * all land on /login; right after login every buyer picks their warehouse
- * (Pune / Kolhar) and then sees ONLY that warehouse's products).
+ * product pages AND every content page (About Us, Contact Us…) all land on
+ * /login; right after login every buyer picks their warehouse (Pune / Kolhar)
+ * and then sees ONLY that warehouse's products).
+ *
+ * EXCEPTION since the Play review block: the three legal pages Google
+ * explicitly checks (Privacy Policy, Terms & Conditions, Refund & Returns)
+ * are PUBLIC — see PUBLIC_LEGAL_PATHS below.
  *
  * Pages only. Every API keeps its own real auth (node HMAC verify + admin
  * bearer): the middleware cookie check is the UX gate, the APIs are the gate
  * that actually protects data.
  *
  * Public paths: /login, /admin (the portal has its own auth), /api,
- * Next internals and static assets.
+ * Next internals and static assets — plus the legal pages Google's Play
+ * Console reviewer fetches anonymously (privacy policy / terms / refund).
  */
 import { NextRequest, NextResponse } from "next/server";
 import { verifyCustomerTokenEdge, CUSTOMER_SESSION_COOKIE, CUSTOMER_WAREHOUSE_COOKIE } from "@/lib/customer-auth-edge";
@@ -28,10 +33,26 @@ export const config = {
  *  /salesteam        salesperson portal (own staff login)
  *  /warehouse        warehouse-manager portal (own staff login)
  * EVERYTHING else — homepage, catalog, products, brands, account and ALL
- * content pages (/page/*, About Us / Terms / Privacy…) — requires login.
+ * content pages (/page/*, About Us / Contact Us…) — requires login.
  * APIs, Next internals and static assets are excluded via the matcher.
+ *
+ * EXCEPTION — the legal pages below are PUBLIC: Google Play Console's
+ * privacy-policy declaration is fetched by Google's crawler WITHOUT a session,
+ * so a login-gated page reads as "page not found" and blocks app review
+ * ("Privacy policy page returns a page not found error"). Privacy Policy,
+ * Terms & Conditions and Refund & Returns are reachable anonymously in BOTH
+ * forms: the canonical /page/<slug> and the bare /<slug> (bare paths are
+ * rewritten to /page/<slug> in next.config.ts, so whichever URL is declared
+ * in Play Console resolves to the same page).
  */
 const PUBLIC_PATHS = ["/login", "/forgot-password", "/salesteam", "/warehouse"];
+
+const PUBLIC_LEGAL_PATHS = [
+  "/page/privacy-policy", "/privacy-policy",
+  "/page/terms-and-conditions", "/terms-and-conditions",
+  "/page/refund-returns-policy", "/refund-returns-policy",
+  "/page/refund-policy", "/refund-policy",
+];
 
 function isStaticAsset(pathname: string): boolean {
   return /\.[a-zA-Z0-9]{1,8}$/.test(pathname) && !pathname.endsWith(".php");
@@ -39,7 +60,14 @@ function isStaticAsset(pathname: string): boolean {
 
 export async function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
-  if (PUBLIC_PATHS.includes(pathname) || pathname.startsWith("/admin") || isStaticAsset(pathname)) {
+  // trailing-slash-proof matching ("/privacy-policy/" must still pass)
+  const clean = pathname.replace(/\/+$/, "") || "/";
+  if (
+    PUBLIC_PATHS.includes(clean) ||
+    PUBLIC_LEGAL_PATHS.includes(clean) ||
+    clean.startsWith("/admin") ||
+    isStaticAsset(pathname)
+  ) {
     return NextResponse.next();
   }
 

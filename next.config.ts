@@ -46,6 +46,22 @@ const nextConfig: NextConfig = {
   // instantly and refreshes in the background, which made the site visibly
   // show the old version for a few seconds first. Plain short s-maxage means
   // users always get the current version once the window expires.
+  // Bare legal URLs → the DB-backed CMS pages. Play Console's privacy-policy
+  // declaration (and Google's review crawler) fetch anonymously, so whichever
+  // URL form was declared — bare /privacy-policy or canonical /page/privacy-policy
+  // — must serve the real page with HTTP 200. Middleware (src/proxy.ts) runs
+  // BEFORE these rewrites and whitelists both forms; the rewrite then serves
+  // the canonical DB page without a client redirect.
+  async rewrites() {
+    return {
+      beforeFiles: [
+        { source: "/privacy-policy", destination: "/page/privacy-policy" },
+        { source: "/terms-and-conditions", destination: "/page/terms-and-conditions" },
+        { source: "/refund-returns-policy", destination: "/page/refund-returns-policy" },
+        { source: "/refund-policy", destination: "/page/refund-returns-policy" },
+      ],
+    };
+  },
   async headers() {
     return [
       {
