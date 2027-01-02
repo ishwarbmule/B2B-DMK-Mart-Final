@@ -33,6 +33,8 @@ type WaStatus = {
   phoneNumber: string;
   hasSavedSession: boolean;
   lastConnectedAt: number | null;
+  /** connected but WhatsApp is still syncing chat history — sends would be rejected */
+  syncing?: boolean;
 };
 
 const STATUS_META: Record<WaStatus["status"], { label: string; className: string; dot: string }> = {
@@ -70,17 +72,19 @@ export default function WhatsAppQrPage() {
     }
   }, [token]);
 
-  // Poll every 3s while NOT connected; stop polling once connected (spec).
+  // Poll every 3s while NOT connected — and for ~1 more minute AFTER connecting,
+  // while the device is still syncing chat history (sends are rejected until the
+  // sync-complete signal lands; the test send unlocks automatically when it does).
   useEffect(() => {
     if (!token) return;
     refresh();
-    if (status?.status === "connected") {
+    if (status?.status === "connected" && !status?.syncing) {
       if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
       return;
     }
     pollRef.current = setInterval(refresh, 3000);
     return () => { if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; } };
-  }, [token, status?.status, refresh]);
+  }, [token, status?.status, status?.syncing, refresh]);
 
   const act = async (action: "connect" | "disconnect") => {
     if (!token) return;
@@ -180,15 +184,26 @@ export default function WhatsAppQrPage() {
           </CardHeader>
           <CardContent className="space-y-4">
             {connected ? (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-                <div className="flex items-center gap-2 text-sm font-medium text-emerald-800">
-                  <CheckCircle2 className="h-4 w-4" />
-                  Linked as <span className="font-mono">+91 {s.phoneNumber.slice(0, 5)} {s.phoneNumber.slice(5)}</span>
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+                  <div className="flex items-center gap-2 text-sm font-medium text-emerald-800">
+                    <CheckCircle2 className="h-4 w-4" />
+                    Linked as <span className="font-mono">+91 {s.phoneNumber.slice(0, 5)} {s.phoneNumber.slice(5)}</span>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="outline" onClick={refresh} disabled={busy}><RefreshCcw className="h-4 w-4" /> Refresh</Button>
+                    <Button size="sm" variant="destructive" onClick={() => act("disconnect")} disabled={busy}><Unplug className="h-4 w-4" /> Disconnect</Button>
+                  </div>
                 </div>
-                <div className="flex gap-2">
-                  <Button size="sm" variant="outline" onClick={refresh} disabled={busy}><RefreshCcw className="h-4 w-4" /> Refresh</Button>
-                  <Button size="sm" variant="destructive" onClick={() => act("disconnect")} disabled={busy}><Unplug className="h-4 w-4" /> Disconnect</Button>
-                </div>
+                {s.syncing && (
+                  <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs leading-relaxed text-amber-800">
+                    <CircleDashed className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-amber-600" />
+                    <span>
+                      <b>Syncing chat history…</b> WhatsApp rejects every send until this finishes — it takes roughly a minute
+                      after linking (longer on phones with lots of chats). The test send unlocks automatically; you do NOT need to re-scan the QR.
+                    </span>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="space-y-4">
@@ -259,10 +274,11 @@ export default function WhatsAppQrPage() {
                   placeholder="Message text — e.g. Hello from DMK Mart WhatsApp QR!"
                 />
               </div>
-              <Button type="submit" disabled={!connected || sending || busy}>
-                {sending ? "Sending…" : "Send test message"}
+              <Button type="submit" disabled={!connected || sending || busy || !!s.syncing}>
+                {s.syncing ? "Syncing chat history…" : sending ? "Sending…" : "Send test message"}
               </Button>
               {!connected && <p className="text-xs text-gray-500">Connect the device first — the test send unlocks automatically.</p>}
+              {connected && s.syncing && <p className="text-xs text-amber-600">Unlocks as soon as WhatsApp finishes syncing — usually under a minute after linking.</p>}
             </form>
           </CardContent>
         </Card>

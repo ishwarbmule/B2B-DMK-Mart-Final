@@ -15,6 +15,17 @@
  *  • sendWhatsAppMessage() waits a human-like random pause (0.8–2s, OTPs 0.5–1.2s) before sending;
  *  • no attachments/links blasts, no broadcast loops — plain 1:1 texts only.
  *
+ *  SEND-READINESS GATE (fixes the post-pairing "Bad Request" storm):
+ *  Baileys buffers ALL events until WhatsApp finishes the offline-notification
+ *  batch (connection.update → receivedPendingNotifications: true). On a FRESH
+ *  pairing the app-state key doesn't exist yet, so events stay buffered and
+ *  every sendMessage during that window is rejected with a bare "Bad Request" —
+ *  the bigger the chat history, the longer the window (busy wholesale phones:
+ *  1–3+ minutes). sendWhatsAppMessage() therefore WAITS for the sync-complete
+ *  signal (up to 12s) and fails fast with a clear "still syncing" message
+ *  instead of burning attempts against a server that is guaranteed to say no.
+ *  A 60s fallback unblocks sends if the signal never arrives (rare).
+ *
  *  Delivery policy for automatic flows: the free Baileys QR device only — when the
  *  device is not connected the event is logged and the flow continues (checkout,
  *  status updates and OTP flows NEVER break). The paid WA-CRM gateway chain was
@@ -59,6 +70,9 @@ type WaRuntime = {
   /** true while a deliberate admin disconnect — suppresses auto-reconnect */
   manualDisconnect: boolean;
   lastConnectedAt: number | null;
+  /** true once WhatsApp finished the offline-notification batch (app-state sync) —
+   *  the ONLY state in which the server reliably accepts sendMessage calls. */
+  syncReady: boolean;
 };
 
 /** globalThis singleton — survives Next.js dev hot-reloads and route re-imports. */
@@ -73,6 +87,7 @@ const rt: WaRuntime =
     connecting: false,
     manualDisconnect: false,
     lastConnectedAt: null,
+    syncReady: false,
   });
 
 function rmAuthDir() {
@@ -112,6 +127,9 @@ function sleep(ms: number) {
 
 const SEND_DEADLINE_MS = 15_000;
 const LOOKUP_DEADLINE_MS = 8_000;
+/** Max time sendWhatsAppMessage waits for the post-pairing chat-history sync
+ *  before failing fast with a clear "still syncing" message. */
+const SYNC_WAIT_MS = 12_000;
 
 async function withTimeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -136,6 +154,19 @@ function wsOpen(sock: WASocket | null): boolean {
   if (!sock) return false;
   const ws = (sock as unknown as { ws?: { isOpen?: boolean } }).ws;
   return ws ? ws.isOpen !== false : true;
+}
+
+/** Wait until the device earned send-readiness (sync-complete signal) — or the
+ *  deadline. Returns false if the socket was replaced mid-wait or sync never
+ *  completed: in both cases a send attempt would be a guaranteed Bad Request. */
+async function waitForSyncReady(sock: WASocket, ms: number): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (rt.syncReady && rt.sock === sock) return true;
+    if (rt.sock !== sock) return false; // socket replaced by the reconnect handler
+    await sleep(400);
+  }
+  return rt.syncReady && rt.sock === sock;
 }
 
 /** Force-reset a half-open socket — the connection.update close handler
@@ -165,6 +196,18 @@ async function startSocket(): Promise<void> {
   });
   rt.sock = sock;
   rt.status = "connecting";
+  rt.syncReady = false; // every fresh socket must re-earn send-readiness
+
+  // Safety valve — if the offline-notification batch never arrives (rare server
+  // quirk), unblock sends after 60s instead of blocking them forever. Until then
+  // the sync gate below keeps Bad-Request-prone sends from even being attempted.
+  const thisSocket = sock;
+  setTimeout(() => {
+    if (rt.sock === thisSocket && !rt.syncReady) {
+      rt.syncReady = true;
+      console.warn("[WA-QR] sync-ready fallback fired after 60s — sends unblocked without the sync signal");
+    }
+  }, 60_000);
 
   sock.ev.on("creds.update", saveCreds);
 
@@ -188,12 +231,24 @@ async function startSocket(): Promise<void> {
         rt.qrDataUrl = null;
         rt.phoneNumber = extractPhone(sock.user?.id);
         rt.lastConnectedAt = Date.now();
-        console.log(`[WA-QR] connected as +91${rt.phoneNumber} — free QR channel is live`);
+        console.log(`[WA-QR] connected as +91${rt.phoneNumber} — waiting for chat-history sync before accepting sends`);
+      }
+
+      // THE readiness signal — Baileys emits this when WhatsApp finished the
+      // offline-notification batch (all offline messages/notifications handled).
+      // Before this point on a fresh pairing, sendMessage calls are rejected
+      // with "Bad Request" (events are still buffered while app-state syncs).
+      if (u.receivedPendingNotifications === true) {
+        if (rt.sock === sock && !rt.syncReady) {
+          rt.syncReady = true;
+          console.log("[WA-QR] chat-history sync complete — device is now fully ready to send");
+        }
       }
 
       if (connection === "close") {
         const statusCode = (lastDisconnect?.error as Boom.Boom)?.output?.statusCode;
         rt.sock = null;
+        rt.syncReady = false;
 
         if (statusCode === DisconnectReason.loggedOut) {
           // Phone unlinked the device — stale keys are useless, wipe for a fresh QR next time.
@@ -240,6 +295,8 @@ export function getWhatsAppStatus(): {
   phoneNumber: string;
   hasSavedSession: boolean;
   lastConnectedAt: number | null;
+  /** connected but chat-history sync not finished yet — sends would Bad-Request */
+  syncing: boolean;
 } {
   return {
     status: rt.status,
@@ -247,6 +304,7 @@ export function getWhatsAppStatus(): {
     phoneNumber: rt.phoneNumber,
     hasSavedSession: authDirExists(),
     lastConnectedAt: rt.lastConnectedAt,
+    syncing: rt.status === "connected" && !rt.syncReady,
   };
 }
 
@@ -330,6 +388,21 @@ export async function sendWhatsAppMessage(
     rt.status = "connecting";
     throw new Error("WhatsApp connection went stale — the device is auto-reconnecting; try again in ~15 seconds");
   }
+
+  // SEND-READINESS GATE — right after linking, WhatsApp is still syncing chat
+  // history (Baileys buffers events until the offline-notification batch lands).
+  // Sends inside that window are exactly what produces the bare "Bad Request".
+  // Wait briefly for the sync-complete signal; if it doesn't arrive, fail fast
+  // with an actionable message instead of a cryptic WhatsApp rejection.
+  if (!rt.syncReady) {
+    const ready = await waitForSyncReady(sock, SYNC_WAIT_MS);
+    if (!ready) {
+      throw new Error(
+        "WhatsApp is still syncing chat history after linking — it rejects every send during this window (Bad Request). Keep the device connected, wait ~1 minute, then send the test again.",
+      );
+    }
+  }
+
   const jid = toJid(phone);
   if (!jid) {
     throw new Error(
@@ -342,9 +415,10 @@ export async function sendWhatsAppMessage(
   await sleep(Math.floor(min + Math.random() * (max - min)));
 
   // Right after pairing, WhatsApp is still syncing app state — sending inside that
-  // window is exactly what produces the cryptic "Bad Request". Small grace period.
-  if (rt.lastConnectedAt && Date.now() - rt.lastConnectedAt < 6000) {
-    await sleep(6000 - (Date.now() - rt.lastConnectedAt));
+  // window is exactly what produces the cryptic "Bad Request". The sync gate above
+  // is the strong guarantee; this tiny breather keeps the send cadence human.
+  if (rt.lastConnectedAt && Date.now() - rt.lastConnectedAt < 4000) {
+    await sleep(4000 - (Date.now() - rt.lastConnectedAt));
   }
 
   // Canonical JID + existence check — turns "number not on WhatsApp" into a clear
@@ -359,7 +433,12 @@ export async function sendWhatsAppMessage(
         `+${jid.replace(/@s\.whatsapp\.net$/, "")} is not registered on WhatsApp — double-check the number (country code included)`,
       );
     }
-    target = hit.jid || jid;
+    // hit.jid can carry a device suffix ("9198…:12@s.whatsapp.net") — sends to a
+    // suffixed JID are another classic Bad Request source. Send to the bare user JID.
+    if (hit.jid) {
+      const [userPart, domain] = hit.jid.split("@");
+      target = `${userPart.split(":")[0]}@${domain || "s.whatsapp.net"}`;
+    }
   } catch (e) {
     if (e instanceof Error && /not registered on WhatsApp/.test(e.message)) throw e;
     if (e instanceof Error && e.message.includes("[WA-DEADLINE]")) {
@@ -386,9 +465,9 @@ export async function sendWhatsAppMessage(
       );
     }
     // WhatsApp keeps rejecting sends with a bare "Bad Request" while the device
-    // is still syncing app state right after linking (first ~2 minutes) — treat
-    // a Bad Request inside that window like a transient drop and retry once.
-    const earlySync = rt.lastConnectedAt != null && Date.now() - rt.lastConnectedAt < 120000;
+    // is still syncing app state right after linking (first ~5 minutes on busy
+    // phones) — inside that window treat it as transient and retry once.
+    const earlySync = rt.lastConnectedAt != null && Date.now() - rt.lastConnectedAt < 300000;
     const transient =
       /closed|timed ?out|stream|restart|disconnect|precondition/i.test(raw) ||
       (/bad request/i.test(raw) && earlySync);
